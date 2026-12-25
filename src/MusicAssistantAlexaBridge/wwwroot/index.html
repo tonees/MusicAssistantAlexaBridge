@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1419" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/svg+xml" href="img/logo.svg">
+  <title>Dashboard · Music Assistant Alexa Bridge</title>
+  <script src="js/theme-init.js"></script>
+  <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/dashboard.js"></script>
+</head>
+<body>
+  <header class="app-topbar">
+    <a class="app-brand" href="./">
+      <img class="brand-logo" src="img/logo.svg" alt="" width="30" height="30">
+      <span>Music Assistant Alexa Bridge</span>
+    </a>
+    <div class="topbar-actions">
+      <button id="theme-toggle" type="button" class="theme-toggle" title="Toggle theme" aria-label="Toggle theme"></button>
+      <span id="bridge-badge" class="badge rounded-pill bg-secondary-subtle text-secondary-emphasis px-3 py-2">
+        Checking…
+      </span>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <aside class="app-sidebar" aria-label="Primary navigation">
+      <nav class="sidebar-nav">
+        <a class="sidebar-link active" aria-current="page" href="./">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
+          <span>Dashboard</span>
+        </a>
+        <a class="sidebar-link" href="devices">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><circle cx="12" cy="14" r="4"/><line x1="12" y1="6" x2="12.01" y2="6"/></svg>
+          <span>Devices</span>
+        </a>
+        <a class="sidebar-link" href="setup">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>Alexa Setup</span>
+        </a>
+      </nav>
+      <div class="sidebar-credit">Made with <span aria-hidden="true">❤️</span> by <a href="https://github.com/tonees" target="_blank" rel="noopener noreferrer">Tonees</a></div>
+    </aside>
+
+    <main class="app-main">
+      <div id="dashboard-error" class="alert alert-danger d-none mb-3" role="alert"></div>
+
+      <div class="page-header">
+        <div class="page-title-row">
+          <svg class="page-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
+          <h1 class="page-title">Dashboard</h1>
+        </div>
+      </div>
+
+      <div id="status-banner" class="status-banner d-none" role="status">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+        <span id="status-banner-text" class="banner-text"></span>
+        <button id="status-banner-close" type="button" class="banner-close" title="Dismiss" aria-label="Dismiss status message">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+
+      <section class="kpi-grid" aria-label="Bridge overview">
+        <article class="kpi-card">
+          <div class="kpi-icon kpi-icon-green" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+          </div>
+          <div class="kpi-body">
+            <strong id="service-status" class="metric-value">—</strong>
+            <span class="metric-label">Service</span>
+            <span class="kpi-sub">Bridge HTTP</span>
+          </div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-icon kpi-icon-blue" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+          </div>
+          <div class="kpi-body">
+            <strong id="skill-status" class="metric-value">—</strong>
+            <span class="metric-label">Alexa Skill</span>
+            <span id="skill-detail" class="kpi-sub">—</span>
+          </div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-icon kpi-icon-purple" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          </div>
+          <div class="kpi-body">
+            <strong id="signature-status" class="metric-value">—</strong>
+            <span class="metric-label">Amazon signature</span>
+            <span class="kpi-sub">Request validation</span>
+          </div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-icon kpi-icon-amber" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          </div>
+          <div class="kpi-body">
+            <strong id="stream-status" class="metric-value">—</strong>
+            <span class="metric-label">Latest stream</span>
+            <span id="stream-updated" class="kpi-sub">—</span>
+          </div>
+        </article>
+      </section>
+
+      <div class="row g-3 mb-4">
+        <div class="col-12 col-xl-7">
+          <section class="card surface h-100">
+            <div class="card-body p-4">
+              <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
+                <div>
+                  <div class="section-kicker mb-1">Latest stream</div>
+                  <h2 class="h5 mb-0">Received content</h2>
+                </div>
+                <span id="stream-badge" class="badge rounded-pill bg-secondary-subtle text-secondary-emphasis">Waiting</span>
+              </div>
+              <div class="d-flex align-items-center gap-3">
+                <div class="stream-artwork-frame flex-shrink-0">
+                  <div id="stream-artwork-placeholder" class="stream-artwork-placeholder" aria-hidden="true">♫</div>
+                  <img id="stream-artwork" class="stream-artwork d-none" alt="" loading="lazy" referrerpolicy="no-referrer">
+                </div>
+                <div class="min-w-0">
+                  <h3 id="track-title" class="h6 fw-semibold text-break mb-1">Waiting for Music Assistant</h3>
+                  <p id="track-subtitle" class="small text-secondary mb-0">When a track starts playing, it will appear here.</p>
+                </div>
+              </div>
+              <hr class="border-secondary border-opacity-25 my-3">
+              <div class="row g-3">
+                <div class="col-12 col-sm-7">
+                  <div class="section-kicker mb-1">Stream URL</div>
+                  <div class="d-flex align-items-start gap-1 min-w-0">
+                    <code id="stream-url" class="text-truncate d-inline-block mw-100">—</code>
+                    <button id="toggle-stream-url" type="button" class="btn btn-sm btn-link p-1 device-icon-button d-none" title="Show full stream URL" aria-label="Show full stream URL"></button>
+                    <button id="copy-stream-url" type="button" class="btn btn-sm btn-link p-1 device-icon-button d-none" title="Copy full stream URL" aria-label="Copy full stream URL"></button>
+                  </div>
+                </div>
+                <div class="col-12 col-sm-5">
+                  <div class="section-kicker mb-1">Updated</div>
+                  <span id="stream-time" class="small">—</span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="col-12 col-xl-5">
+          <section class="card surface h-100">
+            <div class="card-body p-4">
+              <div class="section-kicker mb-1">Connections</div>
+              <h2 class="h5 mb-3">Endpoints and services</h2>
+              <div class="connection-row">
+                <span class="text-secondary">Alexa Webhook</span>
+                <code id="skill-endpoint" class="endpoint text-end">—</code>
+              </div>
+              <div class="connection-row">
+                <span class="text-secondary">Optional MA API</span>
+                <span id="ma-api-status" class="text-secondary">—</span>
+              </div>
+              <div class="connection-row border-0 pb-0">
+                <span class="text-secondary">Commands via Home Assistant</span>
+                <span id="ha-status" class="text-secondary">—</span>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <section class="card surface">
+        <div class="card-body p-0">
+          <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 p-4 pb-3">
+            <div>
+              <div class="section-kicker mb-1">Activity</div>
+              <h2 class="h5 mb-0">Recent Alexa requests</h2>
+            </div>
+            <span class="small text-secondary">Up to 50 events · local time</span>
+          </div>
+          <div class="table-responsive">
+            <table class="table invocations-table align-middle mb-0">
+              <thead><tr><th class="ps-4">Time</th><th>Type</th><th>Intent</th><th class="pe-4">Result</th></tr></thead>
+              <tbody id="invocation-rows">
+                <tr><td colspan="4" class="text-center text-secondary py-4">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div id="invocations-footer" class="p-3 border-top border-secondary border-opacity-25 text-center d-none">
+            <button id="toggle-invocations" type="button" class="btn btn-sm btn-outline-secondary" aria-expanded="false">Show all</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

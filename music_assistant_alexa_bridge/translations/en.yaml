@@ -1,0 +1,41 @@
+---
+configuration:
+  skill_hostname:
+    name: Alexa Skill Hostname
+    description: Public HTTPS hostname forwarding to port 8550 (hostname only, without https://).
+  skill_id:
+    name: Alexa Skill ID
+    description: Your Alexa Custom Skill ID (amzn1.ask.skill....). Leave empty during initial setup.
+  verify_signature:
+    name: Verify Amazon Signature
+    description: Cryptographically verify incoming Alexa requests (recommended).
+  auth_username:
+    name: API Username
+    description: Basic Auth username for the Music Assistant Companion API (cannot contain ':').
+  auth_password:
+    name: API Password
+    description: Basic Auth password for the Music Assistant Companion API (minimum 16 characters).
+  stream_hostname:
+    name: Audio Stream Hostname
+    description: Public HTTPS hostname serving Music Assistant audio streams (hostname only, without https://). Required when Music Assistant pushes local http:// stream URLs.
+  music_assistant_api_url:
+    name: Music Assistant API URL
+    description: Optional Music Assistant API URL (e.g. http://homeassistant.local:8095) for voice transport commands.
+  music_assistant_token:
+    name: Music Assistant API Token
+    description: Optional Bearer token for the Music Assistant API.
+  home_assistant_api_url:
+    name: Home Assistant API URL
+    description: Optional custom Home Assistant URL. Leave empty to use the built-in Supervisor API automatically.
+  home_assistant_token:
+    name: Home Assistant Token
+    description: Optional Long-Lived Access Token. Leave empty to use the built-in Supervisor token automatically.
+  dashboard_refresh_interval_seconds:
+    name: Dashboard Refresh Interval (seconds)
+    description: Background refresh interval for the Web UI (1 to 3600 seconds).
+  openapi_enabled:
+    name: Enable OpenAPI & Scalar
+    description: Expose /openapi/v1.json and /scalar API reference on the private port.
+network:
+  8550/tcp: Public Alexa webhook (expose only via HTTPS reverse proxy)
+  8551/tcp: Private Companion API for Music Assistant (keep local only; never expose to the internet)

@@ -1,0 +1,266 @@
+import {
+  copyText,
+  flashCopyFeedback,
+  formatCompactUrl,
+  formatTime,
+  hideAlert,
+  isClipboardAvailable,
+  onTabVisible,
+  readDismissedBanner,
+  saveDismissedBanner,
+  setCopyIcon,
+  setExpandIcon,
+  showDismissibleAlert
+} from "./common.js";
+
+const errorBox = document.getElementById("dashboard-error");
+const statusBanner = document.getElementById("status-banner");
+const statusBannerText = document.getElementById("status-banner-text");
+const statusBannerClose = document.getElementById("status-banner-close");
+const statusBannerStorageKey = "ma-bridge:dismissed-status";
+let currentStatusKey = "";
+const invocationsFooter = document.getElementById("invocations-footer");
+const toggleInvocationsButton = document.getElementById("toggle-invocations");
+const streamUrlCode = document.getElementById("stream-url");
+const toggleStreamUrlButton = document.getElementById("toggle-stream-url");
+const copyStreamUrlButton = document.getElementById("copy-stream-url");
+const clipboardAvailable = isClipboardAvailable();
+setExpandIcon(toggleStreamUrlButton, false);
+setCopyIcon(copyStreamUrlButton);
+const collapsedInvocationLimit = 3;
+const defaultRefreshIntervalSeconds = 10;
+let isLoading = false;
+let showAllInvocations = false;
+let streamUrlExpanded = false;
+let latestInvocations = [];
+let currentStreamUrl = "";
+let refreshIntervalSeconds = defaultRefreshIntervalSeconds;
+let refreshTimerId;
+
+function setText(id, value) {
+  document.getElementById(id).textContent = value ?? "—";
+}
+
+function configureRefreshInterval(seconds) {
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 3600)
+    throw new Error("Dashboard returned an invalid refresh interval.");
+
+  if (seconds === refreshIntervalSeconds) return;
+
+  refreshIntervalSeconds = seconds;
+  window.clearInterval(refreshTimerId);
+  refreshTimerId = window.setInterval(loadDashboard, seconds * 1000);
+}
+
+function formatDashboardTime(value, includeDate = false) {
+  return value ? formatTime(value, includeDate) : "Waiting";
+}
+
+function setBadge(id, text, tone) {
+  const badge = document.getElementById(id);
+  badge.textContent = text;
+  badge.className = `badge rounded-pill bg-${tone}-subtle text-${tone}-emphasis`;
+  if (id === "bridge-badge") badge.classList.add("px-3", "py-2");
+}
+
+const streamArtwork = document.getElementById("stream-artwork");
+const streamArtworkPlaceholder = document.getElementById("stream-artwork-placeholder");
+
+streamArtwork.addEventListener("load", () => {
+  streamArtworkPlaceholder.classList.add("d-none");
+});
+
+streamArtwork.addEventListener("error", () => {
+  streamArtwork.classList.add("d-none");
+  streamArtworkPlaceholder.classList.remove("d-none");
+});
+
+function renderStreamArtwork(imageUrl, title) {
+  if (!imageUrl) {
+    streamArtwork.classList.add("d-none");
+    streamArtwork.removeAttribute("src");
+    streamArtworkPlaceholder.classList.remove("d-none");
+    return;
+  }
+
+  streamArtwork.alt = `Artwork for ${title || "the current stream"}`;
+  if (streamArtwork.getAttribute("src") === imageUrl) return;
+
+  streamArtwork.classList.remove("d-none");
+  streamArtworkPlaceholder.classList.add("d-none");
+  streamArtwork.src = imageUrl;
+}
+
+function renderInvocations(invocations) {
+  latestInvocations = invocations;
+  const rows = document.getElementById("invocation-rows");
+  rows.replaceChildren();
+
+  if (!invocations.length) {
+    invocationsFooter.classList.add("d-none");
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 4;
+    cell.className = "text-center text-secondary py-4";
+    cell.textContent = "No Alexa requests have been recorded.";
+    row.append(cell);
+    rows.append(row);
+    return;
+  }
+
+  const visible = showAllInvocations
+    ? invocations
+    : invocations.slice(0, collapsedInvocationLimit);
+
+  for (const invocation of visible) {
+    const row = document.createElement("tr");
+    const time = document.createElement("td");
+    time.className = "invocation-time text-nowrap ps-4";
+    time.textContent = formatDashboardTime(invocation.timestampUtc, true);
+
+    const type = document.createElement("td");
+    type.className = "invocation-type";
+    const typeBadge = document.createElement("span");
+    typeBadge.className = "badge rounded-pill text-bg-secondary";
+    typeBadge.textContent = invocation.requestType || "—";
+    type.append(typeBadge);
+
+    const intent = document.createElement("td");
+    intent.className = "invocation-intent";
+    intent.textContent = invocation.intentName || "—";
+
+    const result = document.createElement("td");
+    result.className = "invocation-result pe-4";
+    const resultBadge = document.createElement("span");
+    const failed = /failed|blocked/i.test(invocation.result || "");
+    resultBadge.className = `badge ${failed
+      ? "bg-danger-subtle text-danger-emphasis"
+      : "bg-success-subtle text-success-emphasis"}`;
+    resultBadge.textContent = invocation.result || "—";
+    result.append(resultBadge);
+
+    row.append(time, type, intent, result);
+    rows.append(row);
+  }
+
+  if (invocations.length > collapsedInvocationLimit) {
+    invocationsFooter.classList.remove("d-none");
+    toggleInvocationsButton.setAttribute("aria-expanded", String(showAllInvocations));
+    toggleInvocationsButton.textContent = showAllInvocations
+      ? "Show less"
+      : `Show all (${invocations.length})`;
+  } else {
+    invocationsFooter.classList.add("d-none");
+  }
+}
+
+function renderStreamUrl(url) {
+  currentStreamUrl = url || "";
+  if (!currentStreamUrl) {
+    streamUrlExpanded = false;
+    streamUrlCode.textContent = "—";
+    streamUrlCode.removeAttribute("title");
+    streamUrlCode.classList.add("text-truncate");
+    streamUrlCode.classList.remove("text-break");
+    toggleStreamUrlButton.classList.add("d-none");
+    copyStreamUrlButton.classList.add("d-none");
+    return;
+  }
+
+  streamUrlCode.title = currentStreamUrl;
+  streamUrlCode.textContent = streamUrlExpanded ? currentStreamUrl : formatCompactUrl(currentStreamUrl);
+  streamUrlCode.classList.toggle("text-truncate", !streamUrlExpanded);
+  streamUrlCode.classList.toggle("text-break", streamUrlExpanded);
+
+  toggleStreamUrlButton.classList.remove("d-none");
+  toggleStreamUrlButton.title = streamUrlExpanded ? "Collapse stream URL" : "Show full stream URL";
+  setExpandIcon(toggleStreamUrlButton, streamUrlExpanded);
+
+  copyStreamUrlButton.classList.toggle("d-none", !clipboardAvailable);
+}
+
+toggleStreamUrlButton.addEventListener("click", () => {
+  if (!currentStreamUrl) return;
+  streamUrlExpanded = !streamUrlExpanded;
+  renderStreamUrl(currentStreamUrl);
+});
+
+copyStreamUrlButton.addEventListener("click", async () => {
+  if (!currentStreamUrl) return;
+  const result = await copyText(currentStreamUrl);
+  flashCopyFeedback(copyStreamUrlButton, result.ok);
+});
+
+toggleInvocationsButton.addEventListener("click", () => {
+  showAllInvocations = !showAllInvocations;
+  renderInvocations(latestInvocations);
+});
+
+statusBannerClose?.addEventListener("click", () => {
+  if (currentStatusKey) saveDismissedBanner(statusBannerStorageKey, currentStatusKey);
+  statusBanner?.classList.add("d-none");
+});
+
+async function loadDashboard() {
+  if (isLoading || document.hidden) return;
+  isLoading = true;
+  try {
+    const response = await fetch("api/dashboard", { credentials: "same-origin" });
+    if (!response.ok) throw new Error(`Dashboard request failed (HTTP ${response.status}).`);
+    const data = await response.json();
+
+    configureRefreshInterval(data.refreshIntervalSeconds);
+    hideAlert(errorBox);
+    setBadge("bridge-badge", "Online", "success");
+    if (statusBanner && statusBannerText) {
+      currentStatusKey = data.skill.configured ? "online" : "unconfigured";
+      statusBanner.classList.toggle("status-banner-warning", !data.skill.configured);
+      statusBannerText.textContent = data.skill.configured
+        ? "Bridge is online and ready to receive Alexa requests."
+        : "Alexa Skill ID is not configured yet — open Alexa Setup in the sidebar to finish.";
+      const dismissed = readDismissedBanner(statusBannerStorageKey) === currentStatusKey;
+      statusBanner.classList.toggle("d-none", dismissed);
+    }
+    setText("service-status", "Online");
+    setText("skill-status", data.skill.configured ? "Configured" : "Needs setup");
+    const skillDetail = document.getElementById("skill-detail");
+    if (data.skill.configured) {
+      skillDetail.textContent = "Skill ID is set";
+    } else {
+      const setupLink = document.createElement("a");
+      setupLink.href = "setup";
+      setupLink.textContent = "Complete Alexa setup →";
+      skillDetail.replaceChildren(setupLink);
+    }
+    setText("signature-status", data.signatureVerified ? "Verified" : "Disabled");
+    setText("skill-endpoint", data.skill.endpoint || "Not configured");
+
+    const stream = data.stream;
+    setText("stream-status", stream ? "Received" : "Waiting");
+    setText("stream-updated", stream ? formatDashboardTime(stream.updatedAtUtc, true) : "Waiting");
+    setText("track-title", stream?.title || "Waiting for Music Assistant");
+    setText("track-subtitle", stream?.artist || stream?.album || "When a track starts playing, it will appear here.");
+    renderStreamArtwork(stream?.imageUrl, stream?.title);
+    renderStreamUrl(stream?.streamUrl);
+    setText("stream-time", stream ? formatDashboardTime(stream.updatedAtUtc, true) : "Waiting");
+    setBadge("stream-badge", stream ? "Stream ready" : "No stream", stream ? "primary" : "secondary");
+
+    setText("ma-api-status", !data.musicAssistantApi.configured
+      ? "Not used"
+      : data.musicAssistantApi.reachable ? "Reachable" : "Unreachable");
+    setText("ha-status", data.homeAssistant.configured ? "Configured" : "Not used");
+    renderInvocations(data.invocations || []);
+  } catch (error) {
+    showDismissibleAlert(errorBox, error instanceof Error ? error.message : "Unable to load the dashboard.");
+    setBadge("bridge-badge", "Update failed", "danger");
+    setText("service-status", "Unreachable");
+  } finally {
+    isLoading = false;
+  }
+}
+
+loadDashboard();
+onTabVisible(loadDashboard);
+refreshTimerId = window.setInterval(
+  loadDashboard,
+  defaultRefreshIntervalSeconds * 1000);

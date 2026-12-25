@@ -1,0 +1,31 @@
+---
+services:
+  ma-alexa-dotnet:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped
+    user: "1654:1654"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      # May be needed if bind-mounted /data is not writable by the runtime UID (1654).
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${PUBLIC_BIND_ADDRESS:-127.0.0.1}:${PUBLIC_PORT:-8550}:${PUBLIC_PORT:-8550}"
+      - "${PRIVATE_BIND_ADDRESS:-127.0.0.1}:${PRIVATE_PORT:-8551}:${PRIVATE_PORT:-8551}"
+    environment:
+      Kestrel__Endpoints__AlexaPublic__Url: "http://+:${PUBLIC_PORT:-8550}"
+      Kestrel__Endpoints__PrivateApi__Url: "http://+:${PRIVATE_PORT:-8551}"
+      Bridge__Alexa__VerifySignature: "true"
+      Bridge__Authentication__Username: ${Bridge__Authentication__Username:?Set Bridge__Authentication__Username in .env}
+      Bridge__Authentication__Password: ${Bridge__Authentication__Password:?Set Bridge__Authentication__Password in .env}
+      Bridge__Storage__DataDirectory: /data
+    volumes:
+      - ./data:/data

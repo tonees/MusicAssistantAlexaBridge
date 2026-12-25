@@ -1,0 +1,175 @@
+---
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      owner: ${{ steps.meta.outputs.owner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Extract metadata and validate version tag
+        id: meta
+        run: |
+          VERSION=$(grep '^version:' music_assistant_alexa_bridge/config.yaml | awk '{print $2}' | tr -d '"')
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          if [ -z "$VERSION" ]; then
+            echo "::error::Unable to read version from music_assistant_alexa_bridge/config.yaml"
+            exit 1
+          fi
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]] && [[ "${GITHUB_REF_NAME}" != "v${VERSION}" ]]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match config.yaml version v${VERSION}"
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "owner=${OWNER}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build and test (Release)
+        run: dotnet test MusicAssistantAlexaBridge.slnx -c Release
+
+  publish-ha-images:
+    needs: verify
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - ha_arch: amd64
+            platform: linux/amd64
+          - ha_arch: aarch64
+            platform: linux/arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Home Assistant Add-on image (${{ matrix.ha_arch }})
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ matrix.platform }}
+          push: true
+          sbom: true
+          build-args: |
+            APP_USER=0
+          cache-from: type=gha,scope=ha-${{ matrix.ha_arch }}
+          cache-to: type=gha,mode=max,scope=ha-${{ matrix.ha_arch }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.verify.outputs.version }}
+            org.opencontainers.image.licenses=GPL-3.0-only
+            org.opencontainers.image.description=Secure bridge connecting Music Assistant to a custom Amazon Alexa AudioPlayer skill.
+          tags: |
+            ghcr.io/${{ needs.verify.outputs.owner }}/music-assistant-alexa-bridge-${{ matrix.ha_arch }}:latest
+            ghcr.io/${{ needs.verify.outputs.owner }}/music-assistant-alexa-bridge-${{ matrix.ha_arch }}:${{ needs.verify.outputs.version }}
+
+  publish-multiarch-image:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          cache-from: type=gha,scope=multiarch
+          cache-to: type=gha,mode=max,scope=multiarch
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.verify.outputs.version }}
+            org.opencontainers.image.licenses=GPL-3.0-only
+            org.opencontainers.image.description=Secure bridge connecting Music Assistant to a custom Amazon Alexa AudioPlayer skill.
+          tags: |
+            ghcr.io/${{ needs.verify.outputs.owner }}/music-assistant-alexa-bridge:latest
+            ghcr.io/${{ needs.verify.outputs.owner }}/music-assistant-alexa-bridge:${{ needs.verify.outputs.version }}
+
+  github-release:
+    needs: [verify, publish-ha-images, publish-multiarch-image]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Package local Home Assistant Add-on zip
+        run: |
+          mkdir -p /tmp/stage/music_assistant_alexa_bridge/src/MusicAssistantAlexaBridge
+          cp -r music_assistant_alexa_bridge/* /tmp/stage/music_assistant_alexa_bridge/
+          cp Dockerfile Directory.Build.props Directory.Packages.props LICENSE THIRD_PARTY_NOTICES.md /tmp/stage/music_assistant_alexa_bridge/
+          rsync -a --exclude 'bin' --exclude 'obj' --exclude 'data' \
+            src/MusicAssistantAlexaBridge/ \
+            /tmp/stage/music_assistant_alexa_bridge/src/MusicAssistantAlexaBridge/
+          (cd /tmp/stage && zip -r -q "${GITHUB_WORKSPACE}/music_assistant_alexa_bridge.zip" music_assistant_alexa_bridge)
+
+      - name: Extract changelog notes
+        run: |
+          awk -v ver="${{ needs.verify.outputs.version }}" '
+            $0 == "## " ver { found=1; next }
+            found && /^## / { exit }
+            found { print }
+          ' music_assistant_alexa_bridge/CHANGELOG.md | sed '/./,$!d' > /tmp/release_notes.md
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if grep -q '[^[:space:]]' /tmp/release_notes.md; then
+            gh release create "${GITHUB_REF_NAME}" \
+              music_assistant_alexa_bridge.zip \
+              --title "Music Assistant Alexa Bridge ${GITHUB_REF_NAME}" \
+              --notes-file /tmp/release_notes.md
+          else
+            gh release create "${GITHUB_REF_NAME}" \
+              music_assistant_alexa_bridge.zip \
+              --title "Music Assistant Alexa Bridge ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi

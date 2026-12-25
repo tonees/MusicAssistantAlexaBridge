@@ -1,0 +1,54 @@
+---
+name: Bug report
+description: Report an issue with Music Assistant Alexa Bridge.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: problem
+    validations:
+      required: true
+    attributes:
+      label: The problem
+      description: >
+        Describe the issue you are experiencing. Tell us what you were trying
+        to do and what happened instead.
+
+  - type: input
+    id: bridge_version
+    validations:
+      required: true
+    attributes:
+      label: What version of Music Assistant Alexa Bridge has the issue?
+      placeholder: "1.0.0"
+
+  - type: input
+    id: ma_version
+    attributes:
+      label: Music Assistant version
+      placeholder: "e.g. 2026.11.2"
+
+  - type: dropdown
+    id: installation_type
+    validations:
+      required: true
+    attributes:
+      label: What type of installation are you running?
+      options:
+        - Home Assistant Add-on
+        - Docker / Docker Compose
+        - Standalone (.NET)
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Anything in the logs that might be useful?
+      description: >
+        Paste relevant add-on or container logs here. Remove any personal
+        domains, tokens, or passwords first.
+      render: txt
+
+  - type: textarea
+    id: additional_information
+    attributes:
+      label: Additional information
+      description: Any extra context, configuration details, or screenshots.

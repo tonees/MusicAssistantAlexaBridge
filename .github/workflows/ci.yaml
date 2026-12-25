@@ -1,0 +1,42 @@
+---
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Lint YAML files
+        run: |
+          if ! command -v yamllint >/dev/null 2>&1; then
+            pipx install yamllint
+          fi
+          yamllint .
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore dependencies
+        run: dotnet restore MusicAssistantAlexaBridge.slnx
+
+      - name: Build (Release)
+        run: dotnet build MusicAssistantAlexaBridge.slnx --no-restore -c Release
+
+      - name: Run unit tests
+        run: dotnet test MusicAssistantAlexaBridge.slnx --no-build -c Release --verbosity normal
+
+      - name: Verify code formatting
+        run: dotnet format MusicAssistantAlexaBridge.slnx --verify-no-changes --no-restore

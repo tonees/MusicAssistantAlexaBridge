@@ -1,0 +1,175 @@
+using System.Text.Json;
+using Microsoft.Extensions.Options;
+using MusicAssistantAlexaBridge.Configurations;
+using MusicAssistantAlexaBridge.DTOs;
+using MusicAssistantAlexaBridge.Services;
+using MusicAssistantAlexaBridge.Storage.Json;
+using Xunit;
+
+namespace MusicAssistantAlexaBridge.Tests;
+
+public sealed class StateStoreTests : IDisposable
+{
+    private readonly string _dataDirectory =
+        Path.Combine(Path.GetTempPath(), $"ma-alexa-store-tests-{Guid.NewGuid():N}");
+
+    [Fact]
+    public async Task DeviceMappingsPersistToDevicesJsonAcrossStoreInstances()
+    {
+        using var firstStore = await CreateInitializedDeviceStoreAsync();
+        await firstStore.UpsertDeviceAsync("echo-1", "Kitchen Echo", "player-1");
+        await firstStore.TouchDeviceAsync("echo-1");
+
+        Assert.True(File.Exists(Path.Combine(_dataDirectory, "devices.json")));
+
+        using var secondStore = await CreateInitializedDeviceStoreAsync();
+        var device = await secondStore.GetDeviceAsync("echo-1");
+
+        Assert.Equal("player-1", device?.PlayerId);
+        Assert.Equal("Kitchen Echo", device?.FriendlyName);
+    }
+
+    [Fact]
+    public void DevicePlaybackIsIsolatedAndIgnoresEventsForOlderStreams()
+    {
+        var playbackStore = new InMemoryPlaybackStateStore();
+        playbackStore.TrackDevicePlayback(
+            "echo-1",
+            new StreamPayloadDto("https://media.example.test/one.mp3", "Track One", Token: "token-1"),
+            "Starting");
+        playbackStore.TrackDevicePlayback(
+            "echo-2",
+            new StreamPayloadDto("https://media.example.test/two.mp3", "Track Two", Token: "token-2"),
+            "Starting");
+
+        playbackStore.UpdateDevicePlayback("echo-1", "Stopped", "token-1", 12_000);
+        playbackStore.UpdateDevicePlayback("echo-1", "Playing", "old-token");
+
+        var firstPlayback = playbackStore.GetDevicePlayback("echo-1");
+        var secondPlayback = playbackStore.GetDevicePlayback("echo-2");
+
+        Assert.Equal("Track One", firstPlayback?.Stream.Title);
+        Assert.Equal("Stopped", firstPlayback?.Status);
+        Assert.Equal(12_000, firstPlayback?.Stream.OffsetInMilliseconds);
+        Assert.Equal("Track Two", secondPlayback?.Stream.Title);
+        Assert.Equal("Starting", secondPlayback?.Status);
+    }
+
+    [Fact]
+    public void InvocationLogsAreKeptInMemoryAndLimitedToFiftyEntries()
+    {
+        var logStore = new InMemoryInvocationLogStore();
+        for (var index = 0; index < 55; index++)
+            logStore.AddLog("Intent", $"intent-{index}", "echo-1", "OK");
+
+        var logs = logStore.GetLogs();
+
+        Assert.Equal(50, logs.Count);
+        Assert.Equal("intent-54", logs[0].IntentName);
+        Assert.Equal("intent-5", logs[^1].IntentName);
+    }
+
+    [Fact]
+    public async Task ExistingDevicesJsonIsLoadedOnInitialize()
+    {
+        Directory.CreateDirectory(_dataDirectory);
+        var existingDevice = new DeviceMappingDto(
+            "echo-existing",
+            "Bedroom Echo",
+            "player-bedroom",
+            DateTime.UtcNow);
+        await File.WriteAllTextAsync(
+            Path.Combine(_dataDirectory, "devices.json"),
+            JsonSerializer.Serialize(new[] { existingDevice }));
+
+        using var store = await CreateInitializedDeviceStoreAsync();
+        var loaded = await store.GetDeviceAsync("echo-existing");
+
+        Assert.Equal("Bedroom Echo", loaded?.FriendlyName);
+        Assert.Equal("player-bedroom", loaded?.PlayerId);
+    }
+
+    [Fact]
+    public async Task UpdateDevicePlaybackForPlayer_UpdatesLinkedDeviceAndIgnoresMissingPlayerId()
+    {
+        using var deviceStore = await CreateInitializedDeviceStoreAsync();
+        var playbackStore = new InMemoryPlaybackStateStore();
+        await deviceStore.UpsertDeviceAsync("echo-1", "Kitchen", "Echo Dot Cucina");
+        var devices = await deviceStore.GetAllDevicesAsync();
+
+        playbackStore.TrackDevicePlayback(
+            "echo-1",
+            new StreamPayloadDto("https://flow.example.com/stream.mp3", "Song 1", PlayerId: "Echo Dot Cucina", Token: "tok-1"),
+            "Playing");
+
+        playbackStore.UpdateDevicePlaybackForPlayer(
+            new StreamPayloadDto("https://flow.example.com/other.mp3", "Ignored Song", PlayerId: null, Token: "tok-2"),
+            devices);
+        Assert.Equal("Song 1", playbackStore.GetDevicePlayback("echo-1")?.Stream.Title);
+
+        playbackStore.UpdateDevicePlaybackForPlayer(
+            new StreamPayloadDto("https://flow.example.com/stream.mp3", "Song 2", Artist: "Artist 2", PlayerId: "echo dot cucina", Token: "tok-new"),
+            devices);
+        var updated = playbackStore.GetDevicePlayback("echo-1");
+        Assert.Equal("Song 2", updated?.Stream.Title);
+        Assert.Equal("Artist 2", updated?.Stream.Artist);
+        Assert.Equal("Playing", updated?.Status);
+        Assert.Equal("tok-1", updated?.Stream.Token);
+    }
+
+    [Fact]
+    public async Task TouchDeviceAsync_DebouncesWritesWithinSixtySeconds()
+    {
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+        using var store = CreateDeviceStore(clock);
+        await store.InitializeAsync();
+
+        await store.TouchDeviceAsync("echo-debounce");
+        var firstSeen = (await store.GetDeviceAsync("echo-debounce"))!.LastSeenUtc;
+
+        clock.Advance(TimeSpan.FromSeconds(30));
+        await store.TouchDeviceAsync("echo-debounce");
+        Assert.Equal(firstSeen, (await store.GetDeviceAsync("echo-debounce"))!.LastSeenUtc);
+
+        clock.Advance(TimeSpan.FromSeconds(31));
+        await store.TouchDeviceAsync("echo-debounce");
+        Assert.Equal(clock.GetUtcNow().UtcDateTime, (await store.GetDeviceAsync("echo-debounce"))!.LastSeenUtc);
+    }
+
+    [Fact]
+    public async Task HealthCheckSucceedsOnlyAfterInitialization()
+    {
+        using var store = CreateDeviceStore();
+        Assert.False(await store.CheckHealthAsync());
+
+        await store.InitializeAsync();
+        Assert.True(await store.CheckHealthAsync());
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_dataDirectory))
+            Directory.Delete(_dataDirectory, recursive: true);
+    }
+
+    private JsonDeviceStore CreateDeviceStore(TimeProvider? timeProvider = null) =>
+        new(Options.Create(new BridgeOptions
+        {
+            Authentication = new()
+            {
+                Username = "test",
+                Password = "temporary-test-password"
+            },
+            Storage = new()
+            {
+                DataDirectory = _dataDirectory
+            }
+        }), timeProvider);
+
+    private async Task<JsonDeviceStore> CreateInitializedDeviceStoreAsync()
+    {
+        var store = CreateDeviceStore();
+        await store.InitializeAsync();
+        return store;
+    }
+}

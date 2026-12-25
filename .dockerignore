@@ -1,0 +1,15 @@
+bin/
+obj/
+**/bin/
+**/obj/
+data/
+output/
+tests/
+music_assistant_alexa_bridge/
+.git/
+.github/
+.vscode/
+.yamllint
+.env
+*.user
+.DS_Store

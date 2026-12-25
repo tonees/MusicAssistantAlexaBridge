@@ -1,0 +1,126 @@
+using Microsoft.Extensions.Options;
+using MusicAssistantAlexaBridge.Abstractions;
+using MusicAssistantAlexaBridge.Configurations;
+using MusicAssistantAlexaBridge.DTOs;
+
+namespace MusicAssistantAlexaBridge.Clients;
+
+public sealed class CachedMusicAssistantClient(
+    IHttpClientFactory httpClientFactory,
+    IOptions<BridgeOptions> cfg,
+    ILogger<MusicAssistantClient> logger,
+    TimeProvider timeProvider) : IMusicAssistantClient, IDisposable
+{
+    public const string HttpClientName = "MusicAssistant";
+    private static readonly TimeSpan CacheDuration = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ConnectionCheckTimeout = TimeSpan.FromSeconds(3);
+
+    private readonly Lock _cacheLock = new();
+    private readonly SemaphoreSlim _playersRefreshLock = new(1, 1);
+    private readonly SemaphoreSlim _healthRefreshLock = new(1, 1);
+    private DateTimeOffset _playersExpiresAtUtc;
+    private IReadOnlyDictionary<string, MusicAssistantPlayerStateDto>? _cachedPlayers;
+    private bool _hasCachedPlayers;
+
+    private DateTimeOffset _healthExpiresAtUtc;
+    private bool _cachedHealthy;
+    private bool _hasCachedHealth;
+
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(cfg.Value.MusicAssistant.ApiUrl);
+
+    public Task<bool> SendPlayerCommandAsync(
+        string playerId,
+        string command,
+        CancellationToken cancellationToken = default) =>
+        CreateClient().SendPlayerCommandAsync(playerId, command, cancellationToken);
+
+    public async Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured)
+            return false;
+
+        var now = timeProvider.GetUtcNow();
+        lock (_cacheLock)
+        {
+            if (_hasCachedHealth && now < _healthExpiresAtUtc)
+                return _cachedHealthy;
+        }
+
+        await _healthRefreshLock.WaitAsync(cancellationToken);
+        try
+        {
+            now = timeProvider.GetUtcNow();
+            lock (_cacheLock)
+            {
+                if (_hasCachedHealth && now < _healthExpiresAtUtc)
+                    return _cachedHealthy;
+            }
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(ConnectionCheckTimeout);
+            var healthy = await CreateClient().CheckConnectionAsync(timeoutCts.Token);
+
+            lock (_cacheLock)
+            {
+                _cachedHealthy = healthy;
+                _hasCachedHealth = true;
+                _healthExpiresAtUtc = timeProvider.GetUtcNow().Add(CacheDuration);
+            }
+
+            return healthy;
+        }
+        finally
+        {
+            _healthRefreshLock.Release();
+        }
+    }
+
+    public async Task<IReadOnlyDictionary<string, MusicAssistantPlayerStateDto>?> GetPlayersAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured)
+            return null;
+
+        var now = timeProvider.GetUtcNow();
+        lock (_cacheLock)
+        {
+            if (_hasCachedPlayers && now < _playersExpiresAtUtc)
+                return _cachedPlayers;
+        }
+
+        await _playersRefreshLock.WaitAsync(cancellationToken);
+        try
+        {
+            now = timeProvider.GetUtcNow();
+            lock (_cacheLock)
+            {
+                if (_hasCachedPlayers && now < _playersExpiresAtUtc)
+                    return _cachedPlayers;
+            }
+
+            var players = await CreateClient().GetPlayersAsync(cancellationToken);
+
+            lock (_cacheLock)
+            {
+                _cachedPlayers = players;
+                _hasCachedPlayers = true;
+                _playersExpiresAtUtc = timeProvider.GetUtcNow().Add(CacheDuration);
+            }
+
+            return players;
+        }
+        finally
+        {
+            _playersRefreshLock.Release();
+        }
+    }
+
+    private MusicAssistantClient CreateClient() =>
+        new(httpClientFactory.CreateClient(HttpClientName), cfg, logger);
+
+    public void Dispose()
+    {
+        _playersRefreshLock.Dispose();
+        _healthRefreshLock.Dispose();
+    }
+}

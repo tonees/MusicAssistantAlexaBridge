@@ -1,0 +1,41 @@
+---
+configuration:
+  skill_hostname:
+    name: Hostname Skill Alexa
+    description: Dominio pubblico HTTPS che inoltra alla porta 8550 (solo hostname, senza https://).
+  skill_id:
+    name: Alexa Skill ID
+    description: ID della tua Custom Skill Alexa (amzn1.ask.skill....). Puoi lasciarlo vuoto al primo avvio.
+  verify_signature:
+    name: Verifica Firma Amazon
+    description: Verifica crittograficamente le richieste in ingresso da Alexa (consigliato).
+  auth_username:
+    name: Username API
+    description: Username Basic Auth per la Companion API di Music Assistant (non può contenere ':').
+  auth_password:
+    name: Password API
+    description: Password Basic Auth per la Companion API di Music Assistant (minimo 16 caratteri).
+  stream_hostname:
+    name: Hostname Stream Audio
+    description: Dominio pubblico HTTPS da cui Alexa raggiunge gli stream audio (solo hostname, senza https://). Obbligatorio se Music Assistant invia URL locali http://.
+  music_assistant_api_url:
+    name: URL API Music Assistant
+    description: Opzionale. URL API di Music Assistant (es. http://homeassistant.local:8095) per i comandi vocali.
+  music_assistant_token:
+    name: Token API Music Assistant
+    description: Opzionale. Token Bearer per l'API di Music Assistant.
+  home_assistant_api_url:
+    name: URL API Home Assistant
+    description: Opzionale. Lascia vuoto per usare automaticamente l'API Supervisor integrata.
+  home_assistant_token:
+    name: Token Home Assistant
+    description: Opzionale. Lascia vuoto per usare automaticamente il token Supervisor integrato.
+  dashboard_refresh_interval_seconds:
+    name: Intervallo Aggiornamento Dashboard (secondi)
+    description: Intervallo di aggiornamento in background della Web UI (da 1 a 3600 secondi).
+  openapi_enabled:
+    name: Abilita OpenAPI e Scalar
+    description: Espone /openapi/v1.json e la documentazione Scalar su /scalar sulla porta privata.
+network:
+  8550/tcp: Webhook pubblico Alexa (esporre solo tramite reverse proxy HTTPS)
+  8551/tcp: Companion API privata per Music Assistant (mantenere solo locale; non esporre mai su internet)

@@ -1,0 +1,152 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using MusicAssistantAlexaBridge.Configurations;
+using MusicAssistantAlexaBridge.DTOs;
+using MusicAssistantAlexaBridge.Endpoints;
+using MusicAssistantAlexaBridge.Services;
+using Xunit;
+
+namespace MusicAssistantAlexaBridge.Tests;
+
+public sealed class MusicAssistantEndpointsTests
+{
+    private static readonly DateTimeOffset FixedNow = new(2026, 6, 15, 14, 30, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task PushUrl_RewritesHttpStreamUrlUsingStreamHostnameAndPreservesQuery()
+    {
+        var deviceStore = CreateDeviceStore();
+        var playbackStore = new InMemoryPlaybackStateStore(new FixedTimeProvider(FixedNow));
+
+        var result = await PushUrlAsync(
+            new StreamPayloadDto(
+                StreamUrl: "http://192.168.1.10:8097/stream/abc.mp3?token=xyz",
+                Title: "Song",
+                Artist: "Artist",
+                ImageUrl: "https://cdn.example.com/cover.jpg"),
+            deviceStore,
+            playbackStore,
+            streamHostname: "flow.example.com");
+
+        var ok = Assert.IsType<Ok<PushUrlResponseDto>>(result.Result);
+        var body = Assert.IsType<PushUrlResponseDto>(ok.Value);
+        Assert.Equal("ok", body.Status);
+        Assert.Equal("https://flow.example.com/stream/abc.mp3?token=xyz", body.StreamUrl);
+        Assert.Null(body.Warning);
+        Assert.Equal(FixedNow.UtcDateTime, playbackStore.LatestStream?.UpdatedAtUtc);
+        Assert.Equal("https://cdn.example.com/cover.jpg", playbackStore.LatestStream?.ImageUrl);
+    }
+
+    [Fact]
+    public async Task PushUrl_RejectsHttpStreamUrlWhenNoStreamHostnameConfigured()
+    {
+        var deviceStore = CreateDeviceStore();
+        var playbackStore = new InMemoryPlaybackStateStore(new FixedTimeProvider(FixedNow));
+
+        var result = await PushUrlAsync(
+            new StreamPayloadDto("http://192.168.1.10:8097/stream.mp3"),
+            deviceStore,
+            playbackStore,
+            streamHostname: "");
+
+        var problem = Assert.IsType<ProblemHttpResult>(result.Result);
+        Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+        Assert.Null(playbackStore.LatestStream);
+    }
+
+    [Fact]
+    public async Task PushUrl_AcceptsHttpsStreamUrlWithoutStreamHostname()
+    {
+        var deviceStore = CreateDeviceStore();
+        var playbackStore = new InMemoryPlaybackStateStore(new FixedTimeProvider(FixedNow));
+
+        var result = await PushUrlAsync(
+            new StreamPayloadDto("https://stream.example.com/live.mp3"),
+            deviceStore,
+            playbackStore,
+            streamHostname: "");
+
+        var ok = Assert.IsType<Ok<PushUrlResponseDto>>(result.Result);
+        Assert.Equal("https://stream.example.com/live.mp3", ok.Value?.StreamUrl);
+    }
+
+    [Theory]
+    [InlineData("https://user:pass@stream.example.com/live.mp3")]
+    [InlineData("https://stream.example.com/live.mp3#section")]
+    [InlineData("ftp://stream.example.com/live.mp3")]
+    public async Task PushUrl_RejectsInvalidStreamUrls(string invalidUrl)
+    {
+        var deviceStore = CreateDeviceStore();
+        var playbackStore = new InMemoryPlaybackStateStore(new FixedTimeProvider(FixedNow));
+
+        var result = await PushUrlAsync(
+            new StreamPayloadDto(invalidUrl),
+            deviceStore,
+            playbackStore,
+            streamHostname: "flow.example.com");
+
+        var problem = Assert.IsType<ProblemHttpResult>(result.Result);
+        Assert.Equal(StatusCodes.Status400BadRequest, problem.StatusCode);
+    }
+
+    [Fact]
+    public async Task PushUrl_DropsNonHttpsImageUrlAndReturnsWarning()
+    {
+        var deviceStore = CreateDeviceStore();
+        var playbackStore = new InMemoryPlaybackStateStore(new FixedTimeProvider(FixedNow));
+
+        var result = await PushUrlAsync(
+            new StreamPayloadDto(
+                StreamUrl: "http://192.168.1.10:8097/stream.mp3",
+                ImageUrl: "http://192.168.1.10:8095/cover.jpg"),
+            deviceStore,
+            playbackStore,
+            streamHostname: "flow.example.com");
+
+        var ok = Assert.IsType<Ok<PushUrlResponseDto>>(result.Result);
+        Assert.NotNull(ok.Value?.Warning);
+        Assert.Null(playbackStore.LatestStream?.ImageUrl);
+    }
+
+    [Fact]
+    public async Task GetLatestUrl_Returns404WhenEmpty_And200AfterPush()
+    {
+        var deviceStore = CreateDeviceStore();
+        var playbackStore = new InMemoryPlaybackStateStore(new FixedTimeProvider(FixedNow));
+
+        var missing = Assert.IsType<ProblemHttpResult>(MusicAssistantEndpoints.GetLatestUrl(playbackStore).Result);
+        Assert.Equal(StatusCodes.Status404NotFound, missing.StatusCode);
+
+        await PushUrlAsync(
+            new StreamPayloadDto("http://192.168.1.10:8097/stream.mp3", Title: "Track"),
+            deviceStore,
+            playbackStore,
+            streamHostname: "flow.example.com");
+        var found = Assert.IsType<Ok<StreamPayloadDto>>(MusicAssistantEndpoints.GetLatestUrl(playbackStore).Result);
+        Assert.Equal("Track", found.Value?.Title);
+    }
+
+    private static InMemoryDeviceStore CreateDeviceStore() => new(new FixedTimeProvider(FixedNow));
+
+    private static Task<Results<Ok<PushUrlResponseDto>, ProblemHttpResult>> PushUrlAsync(
+        StreamPayloadDto payload,
+        InMemoryDeviceStore deviceStore,
+        InMemoryPlaybackStateStore playbackStore,
+        string streamHostname)
+    {
+        var options = Options.Create(new BridgeOptions
+        {
+            MusicAssistant = new() { StreamHostname = streamHostname }
+        });
+        return MusicAssistantEndpoints.PushUrl(
+            payload,
+            deviceStore,
+            playbackStore,
+            new StreamUrlNormalizer(options),
+            new FixedTimeProvider(FixedNow),
+            NullLoggerFactory.Instance,
+            CancellationToken.None);
+    }
+}

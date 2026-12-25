@@ -1,0 +1,6 @@
+---
+build_from:
+  amd64: mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled
+  aarch64: mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled
+args:
+  APP_USER: "0"

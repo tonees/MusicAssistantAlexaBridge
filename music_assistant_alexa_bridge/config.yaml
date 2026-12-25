@@ -1,0 +1,51 @@
+---
+name: Music Assistant Alexa Bridge
+version: "1.0.0"
+slug: music_assistant_alexa_bridge
+description: Bridge between Music Assistant and a custom Amazon Alexa AudioPlayer skill.
+url: https://github.com/tonees/MusicAssistantAlexaBridge
+image: ghcr.io/tonees/music-assistant-alexa-bridge-{arch}
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+homeassistant_api: true
+watchdog: "http://[HOST]:8551/health"
+ingress: true
+ingress_port: 8551
+panel_icon: mdi:waveform
+panel_title: Alexa Bridge
+ports:
+  8550/tcp: 8550
+  8551/tcp: 8551
+ports_description:
+  8550/tcp: Public Alexa webhook (expose only via HTTPS reverse proxy)
+  8551/tcp: Private Companion API for Music Assistant (keep local only; never expose to the internet)
+options:
+  skill_hostname: ""
+  skill_id: ""
+  verify_signature: true
+  auth_username: "alexa_skill"
+  auth_password: ""
+  stream_hostname: ""
+  music_assistant_api_url: ""
+  music_assistant_token: ""
+  home_assistant_api_url: ""
+  home_assistant_token: ""
+  dashboard_refresh_interval_seconds: 10
+  openapi_enabled: false
+schema:
+  skill_hostname: str?
+  skill_id: str?
+  verify_signature: bool
+  auth_username: str
+  auth_password: password
+  stream_hostname: str?
+  music_assistant_api_url: str?
+  music_assistant_token: password?
+  home_assistant_api_url: str?
+  home_assistant_token: password?
+  dashboard_refresh_interval_seconds: int(1,3600)
+  openapi_enabled: bool
