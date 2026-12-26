@@ -140,15 +140,33 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Package local Home Assistant Add-on zip
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build standalone release archives
         run: |
-          mkdir -p /tmp/stage/music_assistant_alexa_bridge/src/MusicAssistantAlexaBridge
-          cp -r music_assistant_alexa_bridge/* /tmp/stage/music_assistant_alexa_bridge/
-          cp Dockerfile Directory.Build.props Directory.Packages.props LICENSE THIRD_PARTY_NOTICES.md /tmp/stage/music_assistant_alexa_bridge/
-          rsync -a --exclude 'bin' --exclude 'obj' --exclude 'data' \
-            src/MusicAssistantAlexaBridge/ \
-            /tmp/stage/music_assistant_alexa_bridge/src/MusicAssistantAlexaBridge/
-          (cd /tmp/stage && zip -r -q "${GITHUB_WORKSPACE}/music_assistant_alexa_bridge.zip" music_assistant_alexa_bridge)
+          mkdir -p "${GITHUB_WORKSPACE}/dist" /tmp/dist
+          for RID in linux-x64 linux-arm64 win-x64 osx-arm64; do
+            STAGE_NAME="music-assistant-alexa-bridge-${GITHUB_REF_NAME}-${RID}"
+            OUT_DIR="/tmp/dist/${STAGE_NAME}"
+            dotnet publish src/MusicAssistantAlexaBridge/MusicAssistantAlexaBridge.csproj \
+              -c Release \
+              -r "${RID}" \
+              --no-self-contained \
+              -p:DebugType=none \
+              -p:DebugSymbols=false \
+              -o "${OUT_DIR}"
+            rm -f "${OUT_DIR}/appsettings.Development.json" "${OUT_DIR}/web.config"
+            cp LICENSE THIRD_PARTY_NOTICES.md "${OUT_DIR}/"
+            if [ "${RID}" = "win-x64" ]; then
+              (cd /tmp/dist && zip -r -q "${GITHUB_WORKSPACE}/dist/${STAGE_NAME}.zip" "${STAGE_NAME}")
+            else
+              chmod +x "${OUT_DIR}/MusicAssistantAlexaBridge"
+              tar -C /tmp/dist -czf "${GITHUB_WORKSPACE}/dist/${STAGE_NAME}.tar.gz" "${STAGE_NAME}"
+            fi
+          done
 
       - name: Extract changelog notes
         run: |
@@ -164,12 +182,12 @@ jobs:
         run: |
           if grep -q '[^[:space:]]' /tmp/release_notes.md; then
             gh release create "${GITHUB_REF_NAME}" \
-              music_assistant_alexa_bridge.zip \
+              dist/* \
               --title "Music Assistant Alexa Bridge ${GITHUB_REF_NAME}" \
               --notes-file /tmp/release_notes.md
           else
             gh release create "${GITHUB_REF_NAME}" \
-              music_assistant_alexa_bridge.zip \
+              dist/* \
               --title "Music Assistant Alexa Bridge ${GITHUB_REF_NAME}" \
               --generate-notes
           fi

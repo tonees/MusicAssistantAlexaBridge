@@ -72,11 +72,7 @@ Run with Docker Compose:
 docker compose up -d --build
 ```
 
-Or run locally with the .NET 10 SDK:
-
-```bash
-ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/MusicAssistantAlexaBridge/MusicAssistantAlexaBridge.csproj
-```
+Or run standalone without Docker (requires the **ASP.NET Core 10 Runtime**): download the archive for your platform from [Releases](https://github.com/tonees/MusicAssistantAlexaBridge/releases), configure your environment variables (or `appsettings.json`), and start `./MusicAssistantAlexaBridge` (`MusicAssistantAlexaBridge.exe` on Windows).
 
 </details>
 
