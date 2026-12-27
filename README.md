@@ -18,7 +18,7 @@
 
 ---
 
-**Music Assistant Alexa Bridge** is a Home Assistant add-on and standalone ASP.NET Core 10 service that connects [Music Assistant](https://music-assistant.io/) to a custom **Amazon Alexa AudioPlayer** skill. Instead of setting up AWS Lambda, Alexa talks directly to your instance over HTTPS while Music Assistant pushes audio streams on your local network.
+**Music Assistant Alexa Bridge** is a Home Assistant add-on and standalone ASP.NET Core 10 service that connects [Music Assistant](https://music-assistant.io/) to a custom **Amazon Alexa AudioPlayer** skill. Alexa talks directly to your instance over HTTPS while Music Assistant pushes audio streams on your local network.
 
 > [!IMPORTANT]
 > **Two separate ports:** Only port **`8550`** (`POST /alexa`) should be exposed to the internet over HTTPS. Keep port **`8551`** (Web UI, Companion API, and `/health`) private on your LAN or Home Assistant Ingress.
@@ -34,7 +34,7 @@
 
 ## Features
 
-- **No AWS Lambda required:** Host the Alexa `AudioPlayer` endpoint yourself, with ready-to-paste Interaction Model JSONs (`en-US`, `it-IT`, `de-DE`, `es-ES`, `fr-FR`, `pt-BR`) and localized spoken responses.
+- **Self-hosted Alexa skill backend:** Run the `AudioPlayer` HTTPS endpoint on your own infrastructure, with ready-to-paste Interaction Model JSONs (`en-US`, `it-IT`, `de-DE`, `es-ES`, `fr-FR`, `pt-BR`) and localized spoken responses.
 - **Amazon request verification:** Checks `Signature-256` / X.509 certificates (`echo-api.amazon.com`), timestamp drift (`±150s`), and your exact Skill ID before accepting requests.
 - **Per-Echo & group mapping:** Link each Echo to a specific Music Assistant player or Universal Group, with a searchable player picker and live track info in the Web UI.
 - **Built for Home Assistant:** Works with Ingress, `SUPERVISOR_TOKEN`, Watchdog health checks, AppArmor, and automatic Light/Dark theme.
