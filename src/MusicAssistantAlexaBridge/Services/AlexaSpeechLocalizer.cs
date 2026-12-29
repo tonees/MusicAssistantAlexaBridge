@@ -34,6 +34,11 @@ public sealed class AlexaSpeechLocalizer : IAlexaSpeechLocalizer
                 CannotControlPlayer: "No puedo controlar el reproductor de Music Assistant vinculado a este Echo.",
                 Help: "Puedes decir pausa, reanudar, siguiente o anterior para controlar Music Assistant.",
                 Fallback: "No entendí esa solicitud. Pide ayuda para escuchar los comandos disponibles."),
+            ["nl"] = new(
+                NoActiveStream: "Er is momenteel geen actieve audiostream in Music Assistant.",
+                CannotControlPlayer: "Ik kan de Music Assistant-speler die aan deze Echo is gekoppeld niet bedienen.",
+                Help: "Je kunt pauze, hervatten, volgende of vorige zeggen om Music Assistant te bedienen.",
+                Fallback: "Ik heb dat verzoek niet begrepen. Vraag om hulp om de beschikbare opdrachten te horen."),
             ["pt"] = new(
                 NoActiveStream: "Não há nenhum fluxo de áudio ativo no Music Assistant.",
                 CannotControlPlayer: "Não consigo controlar o player do Music Assistant vinculado a este Echo.",

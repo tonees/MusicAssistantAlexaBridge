@@ -94,12 +94,12 @@ public sealed class StateStoreTests : IDisposable
     {
         using var deviceStore = await CreateInitializedDeviceStoreAsync();
         var playbackStore = new InMemoryPlaybackStateStore();
-        await deviceStore.UpsertDeviceAsync("echo-1", "Kitchen", "Echo Dot Cucina");
+        await deviceStore.UpsertDeviceAsync("echo-1", "Kitchen", "Kitchen Echo");
         var devices = await deviceStore.GetAllDevicesAsync();
 
         playbackStore.TrackDevicePlayback(
             "echo-1",
-            new StreamPayloadDto("https://flow.example.com/stream.mp3", "Song 1", PlayerId: "Echo Dot Cucina", Token: "tok-1"),
+            new StreamPayloadDto("https://flow.example.com/stream.mp3", "Song 1", PlayerId: "Kitchen Echo", Token: "tok-1"),
             "Playing");
 
         playbackStore.UpdateDevicePlaybackForPlayer(
@@ -108,7 +108,7 @@ public sealed class StateStoreTests : IDisposable
         Assert.Equal("Song 1", playbackStore.GetDevicePlayback("echo-1")?.Stream.Title);
 
         playbackStore.UpdateDevicePlaybackForPlayer(
-            new StreamPayloadDto("https://flow.example.com/stream.mp3", "Song 2", Artist: "Artist 2", PlayerId: "echo dot cucina", Token: "tok-new"),
+            new StreamPayloadDto("https://flow.example.com/stream.mp3", "Song 2", Artist: "Artist 2", PlayerId: "kitchen echo", Token: "tok-new"),
             devices);
         var updated = playbackStore.GetDevicePlayback("echo-1");
         Assert.Equal("Song 2", updated?.Stream.Title);

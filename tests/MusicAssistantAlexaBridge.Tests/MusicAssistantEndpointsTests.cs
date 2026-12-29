@@ -128,6 +128,48 @@ public sealed class MusicAssistantEndpointsTests
         Assert.Equal("Track", found.Value?.Title);
     }
 
+    [Fact]
+    public async Task PushUrl_WithoutPlayerId_InheritsPlayerIdFromMatchingActiveStreamUrl()
+    {
+        var deviceStore = CreateDeviceStore();
+        await deviceStore.UpsertDeviceAsync("echo-kitchen", "Kitchen", "player-kitchen");
+        await deviceStore.UpsertDeviceAsync("echo-living", "Living", "player-living");
+        var playbackStore = new InMemoryPlaybackStateStore(new FixedTimeProvider(FixedNow));
+
+        await PushUrlAsync(
+            new StreamPayloadDto(
+                StreamUrl: "http://192.168.1.10:8097/flow/kitchen.mp3",
+                Title: "Track 1",
+                PlayerId: "player-kitchen"),
+            deviceStore,
+            playbackStore,
+            streamHostname: "flow.example.com");
+
+        await PushUrlAsync(
+            new StreamPayloadDto(
+                StreamUrl: "http://192.168.1.10:8097/flow/living.mp3",
+                Title: "Living Track",
+                PlayerId: "player-living"),
+            deviceStore,
+            playbackStore,
+            streamHostname: "flow.example.com");
+
+        await PushUrlAsync(
+            new StreamPayloadDto(
+                StreamUrl: "http://192.168.1.10:8097/flow/kitchen.mp3",
+                Title: "Track 2",
+                Artist: "Artist 2",
+                PlayerId: null),
+            deviceStore,
+            playbackStore,
+            streamHostname: "flow.example.com");
+
+        Assert.Equal("player-kitchen", playbackStore.LatestStream?.PlayerId);
+        Assert.Equal("Track 2", playbackStore.GetDevicePlayback("echo-kitchen")?.Stream.Title);
+        Assert.Equal("Artist 2", playbackStore.GetDevicePlayback("echo-kitchen")?.Stream.Artist);
+        Assert.Equal("Living Track", playbackStore.GetDevicePlayback("echo-living")?.Stream.Title);
+    }
+
     private static InMemoryDeviceStore CreateDeviceStore() => new(new FixedTimeProvider(FixedNow));
 
     private static Task<Results<Ok<PushUrlResponseDto>, ProblemHttpResult>> PushUrlAsync(

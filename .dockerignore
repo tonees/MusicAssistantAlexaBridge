@@ -3,6 +3,7 @@ obj/
 **/bin/
 **/obj/
 data/
+**/data/
 output/
 tests/
 music_assistant_alexa_bridge/

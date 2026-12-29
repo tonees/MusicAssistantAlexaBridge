@@ -14,6 +14,8 @@ import {
   showDismissibleAlert
 } from "./common.js";
 
+const artworkCache = new Map();
+
 const errorBox = document.getElementById("devices-error");
 const maNotice = document.getElementById("devices-ma-notice");
 const maNoticeClose = document.getElementById("devices-ma-notice-close");
@@ -331,6 +333,36 @@ function resolveLinkStatus(device) {
   return { label: "Linked", badgeClass: "bg-primary-subtle text-primary-emphasis" };
 }
 
+function resolveDeviceArtwork(deviceId, imageUrl, title) {
+  if (!imageUrl) {
+    artworkCache.delete(deviceId);
+    return createElement("div", "device-artwork-placeholder", "♫");
+  }
+
+  const alt = `Artwork for ${title || "the current stream"}`;
+  const cached = artworkCache.get(deviceId);
+  if (cached && cached.url === imageUrl) {
+    if (cached.failed)
+      return createElement("div", "device-artwork-placeholder", "♫");
+    cached.node.alt = alt;
+    return cached.node;
+  }
+
+  const artwork = createElement("img", "device-artwork");
+  const entry = { url: imageUrl, node: artwork, failed: false };
+  artworkCache.set(deviceId, entry);
+  artwork.alt = alt;
+  artwork.decoding = "async";
+  artwork.referrerPolicy = "no-referrer";
+  artwork.addEventListener("error", () => {
+    entry.failed = true;
+    if (artwork.isConnected)
+      artwork.replaceWith(createElement("div", "device-artwork-placeholder", "♫"));
+  }, { once: true });
+  artwork.src = imageUrl;
+  return artwork;
+}
+
 function createDeviceCard(device) {
   const column = createElement("div", "col-12 col-md-6");
   const card = createElement("article", "card surface device-card h-100");
@@ -368,19 +400,7 @@ function createDeviceCard(device) {
   addDeviceId(body, device.deviceId);
 
   const track = createElement("div", "device-track d-flex gap-3 align-items-center mt-3");
-  if (playback?.imageUrl) {
-    const artwork = createElement("img", "device-artwork");
-    artwork.src = playback.imageUrl;
-    artwork.alt = `Artwork for ${playback.title || "the current stream"}`;
-    artwork.loading = "lazy";
-    artwork.referrerPolicy = "no-referrer";
-    artwork.addEventListener("error", () => {
-      artwork.replaceWith(createElement("div", "device-artwork-placeholder", "♫"));
-    }, { once: true });
-    track.append(artwork);
-  } else {
-    track.append(createElement("div", "device-artwork-placeholder", "♫"));
-  }
+  track.append(resolveDeviceArtwork(device.deviceId, playback?.imageUrl, playback?.title));
 
   const trackDetails = createElement("div", "min-w-0");
   trackDetails.append(createElement(
@@ -518,8 +538,35 @@ removeConfirm.addEventListener("click", async () => {
   }
 });
 
+function renderDevicesView(devices, maConfigured) {
+  const noticeDismissed = readDismissedBanner(maNoticeStorageKey) === "1";
+  maNotice?.classList.toggle("d-none", maConfigured || noticeDismissed);
+
+  const activeIds = new Set(devices.map(item => item.deviceId));
+  for (const cachedId of artworkCache.keys()) {
+    if (!activeIds.has(cachedId)) artworkCache.delete(cachedId);
+  }
+
+  deviceCards.replaceChildren();
+  document.getElementById("device-count").textContent =
+    `${devices.length} ${devices.length === 1 ? "device" : "devices"}`;
+
+  if (!devices.length) {
+    deviceCards.append(createElement(
+      "div",
+      "col-12 text-center text-secondary py-4",
+      "No Alexa devices have been detected yet. Start a request from an Echo, or add its ID below."));
+    return;
+  }
+
+  for (const device of devices)
+    deviceCards.append(createDeviceCard(device));
+}
+
+const devicesView = document.getElementById("view-devices");
+
 async function loadDevices() {
-  if (editDialog.open || removeDialog.open || document.hidden) return;
+  if (editDialog.open || removeDialog.open || document.hidden || devicesView?.classList.contains("d-none")) return;
   if (isLoading) {
     pendingReload = true;
     return;
@@ -537,24 +584,9 @@ async function loadDevices() {
       updateAvailablePlayers(Array.isArray(players) ? players : []);
     }
     const maConfigured = response.headers.get("X-MusicAssistant-Api-Configured") === "true";
-    const noticeDismissed = readDismissedBanner(maNoticeStorageKey) === "1";
-    maNotice?.classList.toggle("d-none", maConfigured || noticeDismissed);
     const devices = await response.json();
     hideAlert(errorBox);
-    deviceCards.replaceChildren();
-    document.getElementById("device-count").textContent =
-      `${devices.length} ${devices.length === 1 ? "device" : "devices"}`;
-
-    if (!devices.length) {
-      deviceCards.append(createElement(
-        "div",
-        "col-12 text-center text-secondary py-4",
-        "No Alexa devices have been detected yet. Start a request from an Echo, or add its ID below."));
-      return;
-    }
-
-    for (const device of devices)
-      deviceCards.append(createDeviceCard(device));
+    renderDevicesView(devices, maConfigured);
   } catch (error) {
     showDismissibleAlert(errorBox, error instanceof Error ? error.message : "Unable to load devices.");
   } finally {
@@ -566,7 +598,10 @@ async function loadDevices() {
   }
 }
 
-loadDevices();
+export function activateDevices() {
+  loadDevices();
+}
+
 onTabVisible(loadDevices);
 window.setInterval(loadDevices, 10_000);
 editDialog.addEventListener("close", loadDevices);

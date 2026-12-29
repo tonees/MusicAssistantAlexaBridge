@@ -23,6 +23,13 @@ public sealed class InMemoryPlaybackStateStore(TimeProvider? timeProvider = null
             return _playerStreams.GetValueOrDefault(playerId.Trim());
     }
 
+    public string? FindPlayerIdByStreamUrl(string? streamUrl)
+    {
+        if (string.IsNullOrWhiteSpace(streamUrl)) return null;
+        lock (_lock)
+            return FindTrackedPlayerIdUnsafe(streamUrl);
+    }
+
     public void TrackDevicePlayback(string? deviceId, StreamPayloadDto stream, string status)
     {
         if (string.IsNullOrWhiteSpace(deviceId)) return;
@@ -91,38 +98,8 @@ public sealed class InMemoryPlaybackStateStore(TimeProvider? timeProvider = null
             return;
 
         var playerId = stream.PlayerId.Trim();
-        var now = UtcNow();
-
         lock (_lock)
-        {
-            _playerStreams[playerId] = stream;
-            var matchingDeviceIds = new HashSet<string>(StringComparer.Ordinal);
-
-            foreach (var device in devices)
-            {
-                if (string.Equals(device.PlayerId, playerId, StringComparison.OrdinalIgnoreCase))
-                    matchingDeviceIds.Add(device.DeviceId);
-            }
-
-            foreach (var (deviceId, playback) in _devicePlaybacks)
-            {
-                if (string.Equals(playback.Stream.PlayerId, playerId, StringComparison.OrdinalIgnoreCase))
-                    matchingDeviceIds.Add(deviceId);
-            }
-
-            foreach (var deviceId in matchingDeviceIds)
-            {
-                var existing = _devicePlaybacks.GetValueOrDefault(deviceId);
-                var status = existing?.Status is "Playing" or "Starting" ? existing.Status : "Starting";
-                var updatedStream = existing is not null &&
-                    string.Equals(existing.Stream.StreamUrl, stream.StreamUrl, StringComparison.Ordinal) &&
-                    !string.IsNullOrWhiteSpace(existing.Stream.Token)
-                        ? stream with { Token = existing.Stream.Token }
-                        : stream;
-
-                _devicePlaybacks[deviceId] = new DevicePlaybackDto(updatedStream, status, now);
-            }
-        }
+            ApplyPlayerStreamUnsafe(stream, playerId, devices);
     }
 
     public void RemoveDevicePlayback(string? deviceId)
@@ -131,6 +108,71 @@ public sealed class InMemoryPlaybackStateStore(TimeProvider? timeProvider = null
         lock (_lock)
             _devicePlaybacks.Remove(deviceId.Trim());
     }
+
+    private string? FindTrackedPlayerIdUnsafe(string streamUrl)
+    {
+        foreach (var (playerId, playerStream) in _playerStreams)
+        {
+            if (string.Equals(playerStream.StreamUrl, streamUrl, StringComparison.Ordinal))
+                return playerId;
+        }
+
+        foreach (var (_, playback) in _devicePlaybacks)
+        {
+            if (!string.IsNullOrWhiteSpace(playback.Stream.PlayerId) &&
+                string.Equals(playback.Stream.StreamUrl, streamUrl, StringComparison.Ordinal))
+                return playback.Stream.PlayerId;
+        }
+
+        return null;
+    }
+
+    private void ApplyPlayerStreamUnsafe(
+        StreamPayloadDto stream,
+        string playerId,
+        IReadOnlyList<DeviceMappingDto> devices)
+    {
+        var now = UtcNow();
+        _playerStreams[playerId] = stream;
+
+        foreach (var deviceId in CollectTargetDeviceIdsUnsafe(playerId, devices))
+        {
+            var existing = _devicePlaybacks.GetValueOrDefault(deviceId);
+            var status = existing?.Status is "Playing" or "Starting" ? existing.Status : "Starting";
+            var updatedStream = PreserveActiveToken(existing?.Stream, stream);
+            _devicePlaybacks[deviceId] = new DevicePlaybackDto(updatedStream, status, now);
+        }
+    }
+
+    private HashSet<string> CollectTargetDeviceIdsUnsafe(
+        string playerId,
+        IReadOnlyList<DeviceMappingDto> devices)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var device in devices)
+        {
+            if (string.Equals(device.PlayerId, playerId, StringComparison.OrdinalIgnoreCase))
+                ids.Add(device.DeviceId);
+        }
+
+        foreach (var (deviceId, playback) in _devicePlaybacks)
+        {
+            if (string.Equals(playback.Stream.PlayerId, playerId, StringComparison.OrdinalIgnoreCase))
+                ids.Add(deviceId);
+        }
+
+        return ids;
+    }
+
+    private static StreamPayloadDto PreserveActiveToken(
+        StreamPayloadDto? existingStream,
+        StreamPayloadDto incomingStream) =>
+        existingStream is not null &&
+        string.Equals(existingStream.StreamUrl, incomingStream.StreamUrl, StringComparison.Ordinal) &&
+        !string.IsNullOrWhiteSpace(existingStream.Token)
+            ? incomingStream with { Token = existingStream.Token }
+            : incomingStream;
 
     private DateTime UtcNow() => _timeProvider.GetUtcNow().UtcDateTime;
 }

@@ -20,7 +20,7 @@ infoBannerClose?.addEventListener("click", () => {
   infoBanner?.classList.add("d-none");
 });
 const statusBadge = document.getElementById("setup-status-badge");
-const endpointCode = document.getElementById("skill-endpoint");
+const endpointCode = document.getElementById("setup-skill-endpoint");
 const modelCode = document.getElementById("interaction-model");
 const localeSelect = document.getElementById("locale-select");
 const feedback = document.getElementById("setup-feedback");
@@ -75,6 +75,13 @@ localeSelect.addEventListener("change", () => {
 copyEndpointButton.addEventListener("click", () => handleCopy(copyEndpointButton, loadedEndpoint, "Endpoint URL"));
 copyModelButton.addEventListener("click", () => handleCopy(copyModelButton, loadedModel, "Interaction model JSON"));
 
+let setupLoaded = false;
+
+export async function activateSetup() {
+  if (setupLoaded) return;
+  await loadSetup();
+}
+
 async function loadSetup() {
   try {
     hideAlert(errorBox);
@@ -89,6 +96,8 @@ async function loadSetup() {
     statusBadge.className = data.skillConfigured
       ? "badge rounded-pill bg-success-subtle text-success-emphasis px-3 py-2"
       : "badge rounded-pill bg-warning-subtle text-warning-emphasis px-3 py-2";
+    if (document.getElementById("view-setup")?.classList.contains("d-none"))
+      statusBadge.classList.add("d-none");
 
     const locales = Array.isArray(data.locales) && data.locales.length
       ? data.locales
@@ -106,9 +115,8 @@ async function loadSetup() {
     const initialLocale = detectInitialLocale(locales);
     localeSelect.value = initialLocale;
     selectLocale(initialLocale);
+    setupLoaded = true;
   } catch (error) {
     showDismissibleAlert(errorBox, error instanceof Error ? error.message : "Unable to load setup details.");
   }
 }
-
-loadSetup();

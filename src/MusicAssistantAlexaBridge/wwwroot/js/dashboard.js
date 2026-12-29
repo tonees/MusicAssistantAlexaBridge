@@ -58,9 +58,11 @@ function formatDashboardTime(value, includeDate = false) {
 
 function setBadge(id, text, tone) {
   const badge = document.getElementById(id);
+  const hidden = badge.classList.contains("d-none");
   badge.textContent = text;
   badge.className = `badge rounded-pill bg-${tone}-subtle text-${tone}-emphasis`;
   if (id === "bridge-badge") badge.classList.add("px-3", "py-2");
+  if (hidden) badge.classList.add("d-none");
 }
 
 const streamArtwork = document.getElementById("stream-artwork");
@@ -201,8 +203,53 @@ statusBannerClose?.addEventListener("click", () => {
   statusBanner?.classList.add("d-none");
 });
 
+function renderDashboard(data) {
+  setBadge("bridge-badge", "Online", "success");
+  if (statusBanner && statusBannerText) {
+    currentStatusKey = data.skill.configured ? "online" : "unconfigured";
+    statusBanner.classList.toggle("status-banner-warning", !data.skill.configured);
+    statusBannerText.textContent = data.skill.configured
+      ? "Bridge is online and ready to receive Alexa requests."
+      : "Alexa Skill ID is not configured yet — open Alexa Setup in the sidebar to finish.";
+    const dismissed = readDismissedBanner(statusBannerStorageKey) === currentStatusKey;
+    statusBanner.classList.toggle("d-none", dismissed);
+  }
+  setText("service-status", "Online");
+  setText("skill-status", data.skill.configured ? "Configured" : "Needs setup");
+  const skillDetail = document.getElementById("skill-detail");
+  if (data.skill.configured) {
+    skillDetail.textContent = "Skill ID is set";
+  } else {
+    const setupLink = document.createElement("a");
+    setupLink.href = "setup";
+    setupLink.dataset.nav = "setup";
+    setupLink.textContent = "Complete Alexa setup →";
+    skillDetail.replaceChildren(setupLink);
+  }
+  setText("signature-status", data.signatureVerified ? "Verified" : "Disabled");
+  setText("skill-endpoint", data.skill.endpoint || "Not configured");
+
+  const stream = data.stream;
+  setText("stream-status", stream ? "Received" : "Waiting");
+  setText("stream-updated", stream ? formatDashboardTime(stream.updatedAtUtc, true) : "Waiting");
+  setText("track-title", stream?.title || "Waiting for Music Assistant");
+  setText("track-subtitle", stream?.artist || stream?.album || "When a track starts playing, it will appear here.");
+  renderStreamArtwork(stream?.imageUrl, stream?.title);
+  renderStreamUrl(stream?.streamUrl);
+  setText("stream-time", stream ? formatDashboardTime(stream.updatedAtUtc, true) : "Waiting");
+  setBadge("stream-badge", stream ? "Stream ready" : "No stream", stream ? "primary" : "secondary");
+
+  setText("ma-api-status", !data.musicAssistantApi.configured
+    ? "Not used"
+    : data.musicAssistantApi.reachable ? "Reachable" : "Unreachable");
+  setText("ha-status", data.homeAssistant.configured ? "Configured" : "Not used");
+  renderInvocations(data.invocations || []);
+}
+
+const dashboardView = document.getElementById("view-dashboard");
+
 async function loadDashboard() {
-  if (isLoading || document.hidden) return;
+  if (isLoading || document.hidden || dashboardView?.classList.contains("d-none")) return;
   isLoading = true;
   try {
     const response = await fetch("api/dashboard", { credentials: "same-origin" });
@@ -211,45 +258,7 @@ async function loadDashboard() {
 
     configureRefreshInterval(data.refreshIntervalSeconds);
     hideAlert(errorBox);
-    setBadge("bridge-badge", "Online", "success");
-    if (statusBanner && statusBannerText) {
-      currentStatusKey = data.skill.configured ? "online" : "unconfigured";
-      statusBanner.classList.toggle("status-banner-warning", !data.skill.configured);
-      statusBannerText.textContent = data.skill.configured
-        ? "Bridge is online and ready to receive Alexa requests."
-        : "Alexa Skill ID is not configured yet — open Alexa Setup in the sidebar to finish.";
-      const dismissed = readDismissedBanner(statusBannerStorageKey) === currentStatusKey;
-      statusBanner.classList.toggle("d-none", dismissed);
-    }
-    setText("service-status", "Online");
-    setText("skill-status", data.skill.configured ? "Configured" : "Needs setup");
-    const skillDetail = document.getElementById("skill-detail");
-    if (data.skill.configured) {
-      skillDetail.textContent = "Skill ID is set";
-    } else {
-      const setupLink = document.createElement("a");
-      setupLink.href = "setup";
-      setupLink.textContent = "Complete Alexa setup →";
-      skillDetail.replaceChildren(setupLink);
-    }
-    setText("signature-status", data.signatureVerified ? "Verified" : "Disabled");
-    setText("skill-endpoint", data.skill.endpoint || "Not configured");
-
-    const stream = data.stream;
-    setText("stream-status", stream ? "Received" : "Waiting");
-    setText("stream-updated", stream ? formatDashboardTime(stream.updatedAtUtc, true) : "Waiting");
-    setText("track-title", stream?.title || "Waiting for Music Assistant");
-    setText("track-subtitle", stream?.artist || stream?.album || "When a track starts playing, it will appear here.");
-    renderStreamArtwork(stream?.imageUrl, stream?.title);
-    renderStreamUrl(stream?.streamUrl);
-    setText("stream-time", stream ? formatDashboardTime(stream.updatedAtUtc, true) : "Waiting");
-    setBadge("stream-badge", stream ? "Stream ready" : "No stream", stream ? "primary" : "secondary");
-
-    setText("ma-api-status", !data.musicAssistantApi.configured
-      ? "Not used"
-      : data.musicAssistantApi.reachable ? "Reachable" : "Unreachable");
-    setText("ha-status", data.homeAssistant.configured ? "Configured" : "Not used");
-    renderInvocations(data.invocations || []);
+    renderDashboard(data);
   } catch (error) {
     showDismissibleAlert(errorBox, error instanceof Error ? error.message : "Unable to load the dashboard.");
     setBadge("bridge-badge", "Update failed", "danger");
@@ -259,7 +268,10 @@ async function loadDashboard() {
   }
 }
 
-loadDashboard();
+export function activateDashboard() {
+  loadDashboard();
+}
+
 onTabVisible(loadDashboard);
 refreshTimerId = window.setInterval(
   loadDashboard,
