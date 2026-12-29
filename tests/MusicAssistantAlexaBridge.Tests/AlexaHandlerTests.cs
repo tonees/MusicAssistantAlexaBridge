@@ -95,13 +95,15 @@ public sealed class AlexaHandlerTests
         Assert.True(invocation.Response.RootElement.GetProperty("response").GetProperty("shouldEndSession").GetBoolean());
     }
 
-    [Fact]
-    public async Task PlayMusicIntent_ReturnsAudioPlayerPlayDirective()
+    [Theory]
+    [InlineData("PlayMusicIntent")]
+    [InlineData("PlayAudio")]
+    public async Task PlayMusicIntent_ReturnsAudioPlayerPlayDirective(string intentName)
     {
         using var harness = await HandlerHarness.CreateAsync();
 
         using var invocation = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "PlayMusicIntent"));
+            Request("IntentRequest", intentName: intentName));
 
         Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
         var directiveType = invocation.Response!.RootElement
@@ -209,17 +211,22 @@ public sealed class AlexaHandlerTests
     }
 
     [Fact]
-    public async Task UnknownIntent_ReturnsFallbackSpeech()
+    public async Task UnknownIntent_ReturnsFallbackSpeechAndLogsUnhandledIntent()
     {
         using var harness = await HandlerHarness.CreateAsync();
 
         using var invocation = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "RandomCustomIntent"));
+            Request("IntentRequest", intentName: "RandomCustomIntent", deviceId: "echo-1"));
 
         Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
         var body = invocation.Response!.RootElement.GetProperty("response");
         Assert.False(body.GetProperty("shouldEndSession").GetBoolean());
         Assert.Contains("didn't understand", body.GetProperty("outputSpeech").GetProperty("text").GetString());
+
+        var log = Assert.Single(harness.LogStore.GetLogs());
+        Assert.Equal("IntentRequest", log.RequestType);
+        Assert.Equal("RandomCustomIntent", log.IntentName);
+        Assert.Equal("Unhandled intent", log.Result);
     }
 
     [Fact]
@@ -355,6 +362,7 @@ public sealed class AlexaHandlerTests
     [InlineData("de-DE", "Du kannst Pause, Weiter")]
     [InlineData("fr-FR", "Vous pouvez dire pause")]
     [InlineData("es-ES", "Puedes decir pausa")]
+    [InlineData("nl-NL", "Je kunt pauze, hervatten")]
     [InlineData("ja-JP", "You can say pause, resume")]
     public async Task HelpIntent_RespondsInAlexaRequestLocale(string locale, string expectedSnippet)
     {

@@ -189,7 +189,7 @@ public sealed class AlexaHandler(
 
         return intentName switch
         {
-            "PlayMusicIntent" =>
+            "PlayMusicIntent" or "PlayAudio" =>
                 PlayLatestResponse(reqType, intentName, deviceId, mappedPlayerId, speech),
 
             "AMAZON.PauseIntent" or "AMAZON.StopIntent" or "AMAZON.CancelIntent" =>
@@ -204,7 +204,7 @@ public sealed class AlexaHandler(
             "AMAZON.HelpIntent" =>
                 HandleHelpIntent(reqType, intentName, deviceId, speech),
 
-            _ => SpeechResponse(speech.Fallback, endSession: false)
+            _ => HandleUnknownIntent(reqType, intentName, deviceId, speech)
         };
     }
 
@@ -268,6 +268,16 @@ public sealed class AlexaHandler(
     {
         logStore.AddLog(reqType, intentName, deviceId, "Help");
         return SpeechResponse(speech.Help, endSession: false);
+    }
+
+    private JsonHttpResult<AlexaSkillResponseDto> HandleUnknownIntent(
+        string reqType,
+        string intentName,
+        string? deviceId,
+        AlexaSpeechStrings speech)
+    {
+        logStore.AddLog(reqType, string.IsNullOrWhiteSpace(intentName) ? null : intentName, deviceId, "Unhandled intent");
+        return SpeechResponse(speech.Fallback, endSession: false);
     }
 
     private JsonHttpResult<AlexaSkillResponseDto> PlayLatestResponse(

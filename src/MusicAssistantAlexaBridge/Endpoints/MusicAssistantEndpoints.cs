@@ -53,14 +53,20 @@ public static partial class MusicAssistantEndpoints
         var invalidImageUrl = !urlNormalizer.IsValidImageUrl(imageUrl);
         if (invalidImageUrl)
         {
-            LogInvalidImageUrl(loggerFactory.CreateLogger("MusicAssistantEndpoints"));
+            var logger = loggerFactory.CreateLogger("MusicAssistantEndpoints");
+            LogInvalidImageUrl(logger);
             imageUrl = null;
         }
+
+        var resolvedPlayerId = string.IsNullOrWhiteSpace(payload.PlayerId)
+            ? playbackStore.FindPlayerIdByStreamUrl(streamUrl)
+            : payload.PlayerId;
 
         var normalized = payload with
         {
             StreamUrl = streamUrl,
             ImageUrl = imageUrl,
+            PlayerId = resolvedPlayerId,
             UpdatedAtUtc = timeProvider.GetUtcNow().UtcDateTime,
             Token = Guid.NewGuid().ToString("N"),
             OffsetInMilliseconds = 0
@@ -91,6 +97,6 @@ public static partial class MusicAssistantEndpoints
         Message = "Rejected streamUrl in /ma/push-url: URL must be HTTPS, or set stream_hostname (Bridge:MusicAssistant:StreamHostname) to rewrite local HTTP stream URLs.")]
     private static partial void LogInvalidStreamUrl(ILogger logger);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Ignoring invalid imageUrl; playback will continue without artwork.")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Ignoring non-HTTPS imageUrl; playback will continue without artwork.")]
     private static partial void LogInvalidImageUrl(ILogger logger);
 }

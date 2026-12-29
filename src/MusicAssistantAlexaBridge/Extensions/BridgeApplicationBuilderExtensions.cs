@@ -44,9 +44,9 @@ public static partial class BridgeApplicationBuilderExtensions
             }
 
             app.MapGet("/devices", (HttpResponse response, IWebHostEnvironment env) =>
-                ServePage(response, env, "devices.html")).ExcludeFromDescription();
+                ServePage(response, env, "index.html")).ExcludeFromDescription();
             app.MapGet("/setup", (HttpResponse response, IWebHostEnvironment env) =>
-                ServePage(response, env, "setup.html")).ExcludeFromDescription();
+                ServePage(response, env, "index.html")).ExcludeFromDescription();
 
             app.MapHealthChecks("/health", new HealthCheckOptions
             {

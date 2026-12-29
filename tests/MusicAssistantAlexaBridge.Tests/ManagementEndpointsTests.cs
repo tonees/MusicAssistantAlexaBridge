@@ -96,7 +96,7 @@ public sealed class ManagementEndpointsTests : IDisposable
             new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
-                    "[{\"player_id\":\"pld001908efda7\",\"playback_state\":\"playing\",\"current_media\":{\"title\":\"Stale MA Radio\"}}]")
+                    "[{\"player_id\":\"player-kitchen\",\"playback_state\":\"playing\",\"current_media\":{\"title\":\"Stale MA Radio\"}}]")
             }))
         {
             BaseAddress = new Uri("http://ma.local:8095/")
@@ -105,8 +105,8 @@ public sealed class ManagementEndpointsTests : IDisposable
         var maClient = new MusicAssistantClient(maHttp, options, NullLogger<MusicAssistantClient>.Instance);
         var urlNormalizer = new StreamUrlNormalizer(options);
 
-        await deviceStore.UpsertDeviceAsync("echo-1", "Echo Dot Cucina", "pld001908efda7");
-        await deviceStore.UpsertDeviceAsync("echo-2", "Echo Dot Salotto", "pld001908efda7");
+        await deviceStore.UpsertDeviceAsync("echo-1", "Kitchen Echo", "player-kitchen");
+        await deviceStore.UpsertDeviceAsync("echo-2", "Living Room Echo", "player-kitchen");
         playbackStore.TrackDevicePlayback(
             "echo-1",
             new StreamPayloadDto("https://media.example.test/old-ma.mp3", Title: "Last Bridge Track"),
@@ -210,6 +210,10 @@ public sealed class ManagementEndpointsTests : IDisposable
             l.Locale == "en-US" &&
             l.Label == "en-US" &&
             l.ModelJson.Contains("play music"));
+        Assert.Contains(dto.Locales, l =>
+            l.Locale == "nl-NL" &&
+            l.Label == "nl-NL" &&
+            l.ModelJson.Contains("speel muziek"));
     }
 
     [Fact]

@@ -18,7 +18,7 @@
 
 ---
 
-**Music Assistant Alexa Bridge** is a Home Assistant add-on and standalone ASP.NET Core 10 service that connects [Music Assistant](https://music-assistant.io/) to a custom **Amazon Alexa AudioPlayer** skill. Alexa talks directly to your instance over HTTPS while Music Assistant pushes audio streams on your local network.
+**Music Assistant Alexa Bridge** is a Home Assistant add-on and standalone ASP.NET Core 10 service that connects [Music Assistant](https://music-assistant.io/) to a custom **Amazon Alexa AudioPlayer** skill. Alexa talks directly to your instance over HTTPS while Music Assistant pushes audio streams on your local network. It acts as the skill backend alongside Music Assistant's **Alexa Devices** player provider (it does not replace the provider), adding per-Echo mapping, playback status, and activity logs.
 
 > [!IMPORTANT]
 > **Two separate ports:** Only port **`8550`** (`POST /alexa`) should be exposed to the internet over HTTPS. Keep port **`8551`** (Web UI, Companion API, and `/health`) private on your LAN or Home Assistant Ingress.
@@ -34,11 +34,26 @@
 
 ## Features
 
-- **Self-hosted Alexa skill backend:** Run the `AudioPlayer` HTTPS endpoint on your own infrastructure, with ready-to-paste Interaction Model JSONs (`en-US`, `it-IT`, `de-DE`, `es-ES`, `fr-FR`, `pt-BR`) and localized spoken responses.
+- **Self-hosted Alexa skill backend:** Run the `AudioPlayer` HTTPS endpoint on your own infrastructure, with ready-to-paste Interaction Model JSONs (`en-US`, `it-IT`, `de-DE`, `es-ES`, `fr-FR`, `nl-NL`, `pt-BR`) and localized spoken responses.
 - **Amazon request verification:** Checks `Signature-256` / X.509 certificates (`echo-api.amazon.com`), timestamp drift (`±150s`), and your exact Skill ID before accepting requests.
 - **Per-Echo & group mapping:** Link each Echo to a specific Music Assistant player or Universal Group, with a searchable player picker and live track info in the Web UI.
 - **Built for Home Assistant:** Works with Ingress, `SUPERVISOR_TOKEN`, Watchdog health checks, AppArmor, and automatic Light/Dark theme.
 - **Small footprint:** Runs on .NET 10 in a minimal Chiseled Ubuntu container (`10.0-noble-chiseled`, no shell or package manager).
+
+---
+
+## How This Project Differs from the Alexa Skill Prototype
+
+Music Assistant Alexa Bridge and the [Alexa Skill Prototype](https://github.com/alams154/music-assistant-alexa-skill-prototype) are alternative implementations of an Alexa skill backend for Music Assistant. The Alexa Devices player provider is still required when using this bridge.
+
+| | Music Assistant Alexa Bridge | Alexa Skill Prototype |
+| --- | --- | --- |
+| Home Assistant installation | Supported Home Assistant add-on, Docker Compose, or standalone .NET service | The current README recommends Docker Compose and marks its Home Assistant add-on as not working/untested |
+| Skill setup | Manual setup in the Alexa Developer Console; the setup page provides ready-to-use interaction models | Guided skill creation and updates through ASK CLI |
+| Network layout | Separate public Alexa webhook (`8550`) and private UI/companion API (`8551`) | The README documents one configurable application port |
+| Echo Show | Standard AudioPlayer experience; custom APL support is planned, but not yet available | Optional APL rendering is documented |
+
+The bridge focuses on Home Assistant integration and separating the public Alexa endpoint from the private management API. The prototype documents ASK CLI-based setup and optional APL support. Choose the option that best fits your setup and needs.
 
 ---
 
