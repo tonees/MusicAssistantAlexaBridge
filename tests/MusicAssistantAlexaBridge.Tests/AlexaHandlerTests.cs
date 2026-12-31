@@ -3,23 +3,16 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Json;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using MusicAssistantAlexaBridge.Clients;
 using MusicAssistantAlexaBridge.Configurations;
 using MusicAssistantAlexaBridge.DTOs;
-using MusicAssistantAlexaBridge.Services;
+using MusicAssistantAlexaBridge.Models;
 using Xunit;
 
 namespace MusicAssistantAlexaBridge.Tests;
 
 public sealed class AlexaHandlerTests
 {
-    private const string SkillId = "amzn1.ask.skill.test";
-
     [Fact]
     public void Configuration_AllowsStartingBeforeSkillIsCreated()
     {
@@ -40,9 +33,9 @@ public sealed class AlexaHandlerTests
     [Fact]
     public async Task LaunchRequest_ReturnsAudioPlayerPlayDirective()
     {
-        using var harness = await HandlerHarness.CreateAsync();
+        using var harness = await AlexaHandlerHarness.CreateAsync();
 
-        using (var invocation = await harness.InvokeAsync(Request("LaunchRequest", deviceId: "echo-1")))
+        using (var invocation = await harness.InvokeAsync(AlexaHandlerHarness.Request("LaunchRequest", deviceId: "echo-1")))
         {
             Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
             var stream = invocation.Response!.RootElement
@@ -67,24 +60,24 @@ public sealed class AlexaHandlerTests
         }
 
         var playback = harness.PlaybackStore.GetDevicePlayback("echo-1");
-        Assert.Equal("Starting", playback?.Status);
+        Assert.Equal(DevicePlaybackStatus.Starting, playback?.Status);
         Assert.Equal("Test track", playback?.Stream.Title);
         Assert.Equal("Test artist", playback?.Stream.Artist);
         Assert.Equal("https://media.example.test/art.jpg", playback?.Stream.ImageUrl);
 
         using var started = await harness.InvokeAsync(
-            Request("AudioPlayer.PlaybackStarted", token: "stream-token", deviceId: "echo-1"));
+            AlexaHandlerHarness.Request("AudioPlayer.PlaybackStarted", token: "stream-token", deviceId: "echo-1"));
         Assert.Equal(StatusCodes.Status200OK, started.StatusCode);
-        Assert.Equal("Playing", harness.PlaybackStore.GetDevicePlayback("echo-1")?.Status);
+        Assert.Equal(DevicePlaybackStatus.Playing, harness.PlaybackStore.GetDevicePlayback("echo-1")?.Status);
     }
 
     [Fact]
     public async Task LaunchRequest_WithoutActiveStream_ReturnsSpeech()
     {
-        using var harness = await HandlerHarness.CreateAsync();
+        using var harness = await AlexaHandlerHarness.CreateAsync();
         harness.PlaybackStore.LatestStream = null;
 
-        using var invocation = await harness.InvokeAsync(Request("LaunchRequest", deviceId: "echo-1"));
+        using var invocation = await harness.InvokeAsync(AlexaHandlerHarness.Request("LaunchRequest", deviceId: "echo-1"));
 
         Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
         var text = invocation.Response!.RootElement
@@ -101,10 +94,10 @@ public sealed class AlexaHandlerTests
     [InlineData("PlayAudio")]
     public async Task PlayMusicIntent_ReturnsAudioPlayerPlayDirective(string intentName)
     {
-        using var harness = await HandlerHarness.CreateAsync();
+        using var harness = await AlexaHandlerHarness.CreateAsync();
 
         using var invocation = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: intentName));
+            AlexaHandlerHarness.Request("IntentRequest", intentName: intentName));
 
         Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
         var directiveType = invocation.Response!.RootElement
@@ -116,13 +109,13 @@ public sealed class AlexaHandlerTests
     }
 
     [Theory]
-    [InlineData("AMAZON.PauseIntent", "pause", "Paused")]
-    [InlineData("AMAZON.StopIntent", "stop", "Stopped")]
-    [InlineData("AMAZON.CancelIntent", "stop", "Stopped")]
+    [InlineData("AMAZON.PauseIntent", "pause", DevicePlaybackStatus.Paused)]
+    [InlineData("AMAZON.StopIntent", "stop", DevicePlaybackStatus.Stopped)]
+    [InlineData("AMAZON.CancelIntent", "stop", DevicePlaybackStatus.Stopped)]
     public async Task StopOrPauseIntent_ForwardsCommandAndReturnsAudioPlayerStop(
         string intentName,
         string expectedMaCommand,
-        string expectedPlaybackStatus)
+        DevicePlaybackStatus expectedPlaybackStatus)
     {
         string? capturedCommand = null;
         var maHandler = new StubHttpMessageHandler(async (req, ct) =>
@@ -132,12 +125,12 @@ public sealed class AlexaHandlerTests
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
 
-        using var harness = await HandlerHarness.CreateAsync(maApiUrl: "http://ma.local:8095", maHandler: maHandler);
+        using var harness = await AlexaHandlerHarness.CreateAsync(maApiUrl: "http://ma.local:8095", maHandler: maHandler);
         await harness.DeviceStore.UpsertDeviceAsync("echo-1", "Echo", "player-1");
-        using (await harness.InvokeAsync(Request("LaunchRequest", deviceId: "echo-1"))) { }
+        using (await harness.InvokeAsync(AlexaHandlerHarness.Request("LaunchRequest", deviceId: "echo-1"))) { }
 
         using var invocation = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: intentName, deviceId: "echo-1"));
+            AlexaHandlerHarness.Request("IntentRequest", intentName: intentName, deviceId: "echo-1"));
 
         Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
         Assert.Equal($"players/cmd/{expectedMaCommand}", capturedCommand);
@@ -161,15 +154,19 @@ public sealed class AlexaHandlerTests
         var maHandler = new StubHttpMessageHandler(async (req, ct) =>
         {
             using var doc = JsonDocument.Parse(await req.Content!.ReadAsStringAsync(ct));
-            capturedCommand = doc.RootElement.GetProperty("command").GetString();
+            var cmd = doc.RootElement.GetProperty("command").GetString()!;
+            if (cmd == "player_queues/get_active_queue")
+                return new HttpResponseMessage(HttpStatusCode.BadGateway);
+
+            capturedCommand = cmd;
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
 
-        using var harness = await HandlerHarness.CreateAsync(maApiUrl: "http://ma.local:8095", maHandler: maHandler);
+        using var harness = await AlexaHandlerHarness.CreateAsync(maApiUrl: "http://ma.local:8095", maHandler: maHandler);
         await harness.DeviceStore.UpsertDeviceAsync("echo-1", "Echo", "player-1");
 
         using var invocation = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: intentName, deviceId: "echo-1"));
+            AlexaHandlerHarness.Request("IntentRequest", intentName: intentName, deviceId: "echo-1"));
 
         Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
         Assert.Equal($"players/cmd/{expectedMaCommand}", capturedCommand);
@@ -178,15 +175,374 @@ public sealed class AlexaHandlerTests
         Assert.False(body.TryGetProperty("outputSpeech", out _));
     }
 
+    [Theory]
+    [InlineData(5, 4)]
+    [InlineData(0, 0)]
+    public async Task PreviousIntent_UsesPlayIndexToAvoidRestartingCurrentTrackAfterFiveSeconds(
+        int currentIndex,
+        int expectedTargetIndex)
+    {
+        string? capturedCommand = null;
+        int? capturedIndex = null;
+        var maHandler = new StubHttpMessageHandler(async (req, ct) =>
+        {
+            using var doc = JsonDocument.Parse(await req.Content!.ReadAsStringAsync(ct));
+            var cmd = doc.RootElement.GetProperty("command").GetString()!;
+            if (cmd == "player_queues/get_active_queue")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        $$$"""{"queue_id":"q-kitchen","current_index":{{{currentIndex}}},"items":10}""",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            capturedCommand = cmd;
+            capturedIndex = doc.RootElement.GetProperty("args").GetProperty("index").GetInt32();
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+
+        using var harness = await AlexaHandlerHarness.CreateAsync(maApiUrl: "http://ma.local:8095", maHandler: maHandler);
+        await harness.DeviceStore.UpsertDeviceAsync("echo-1", "Kitchen", "player-kitchen");
+
+        using var invocation = await harness.InvokeAsync(
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.PreviousIntent", deviceId: "echo-1"));
+
+        Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
+        Assert.Equal("player_queues/play_index", capturedCommand);
+        Assert.Equal(expectedTargetIndex, capturedIndex);
+        Assert.True(invocation.Response!.RootElement.GetProperty("response").GetProperty("shouldEndSession").GetBoolean());
+    }
+
+    [Fact]
+    public async Task StartOverIntent_UsesCurrentIndexWithMa_FallsBackToPrevious_AndReplaysLocallyWithoutMa()
+    {
+        var queueAvailable = true;
+        var commands = new List<string>();
+        int? capturedIndex = null;
+        var maHandler = new StubHttpMessageHandler(async (req, ct) =>
+        {
+            using var doc = JsonDocument.Parse(await req.Content!.ReadAsStringAsync(ct));
+            var cmd = doc.RootElement.GetProperty("command").GetString()!;
+            commands.Add(cmd);
+            if (cmd == "player_queues/get_active_queue")
+            {
+                return queueAvailable
+                    ? new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""{"queue_id":"q-1","current_index":3,"items":5}""", Encoding.UTF8, "application/json")
+                    }
+                    : new HttpResponseMessage(HttpStatusCode.BadGateway);
+            }
+
+            if (cmd == "player_queues/play_index")
+                capturedIndex = doc.RootElement.GetProperty("args").GetProperty("index").GetInt32();
+
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+
+        using (var harness = await AlexaHandlerHarness.CreateAsync(maApiUrl: "http://ma.local:8095", maHandler: maHandler))
+        {
+            await harness.DeviceStore.UpsertDeviceAsync("echo-1", "Echo", "player-1");
+
+            using var ok = await harness.InvokeAsync(
+                AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.StartOverIntent", deviceId: "echo-1"));
+            Assert.Equal(StatusCodes.Status200OK, ok.StatusCode);
+            Assert.Equal(3, capturedIndex);
+            Assert.True(ok.Response!.RootElement.GetProperty("response").GetProperty("shouldEndSession").GetBoolean());
+
+            queueAvailable = false;
+            using var fallback = await harness.InvokeAsync(
+                AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.StartOverIntent", deviceId: "echo-1"));
+            Assert.Equal(StatusCodes.Status200OK, fallback.StatusCode);
+            Assert.Contains("players/cmd/previous", commands);
+        }
+
+        using (var localHarness = await AlexaHandlerHarness.CreateAsync())
+        {
+            localHarness.PlaybackStore.LatestStream = localHarness.PlaybackStore.LatestStream! with
+            {
+                OffsetInMilliseconds = 45_000
+            };
+            using var replay = await localHarness.InvokeAsync(
+                AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.StartOverIntent", deviceId: "echo-1"));
+            Assert.Equal(StatusCodes.Status200OK, replay.StatusCode);
+            var offset = replay.Response!.RootElement
+                .GetProperty("response")
+                .GetProperty("directives")[0]
+                .GetProperty("audioItem")
+                .GetProperty("stream")
+                .GetProperty("offsetInMilliseconds")
+                .GetInt64();
+            Assert.Equal(0, offset);
+        }
+    }
+
+    [Theory]
+    [InlineData("PlaybackController.PauseCommandIssued", "players/cmd/pause", "AudioPlayer.Stop")]
+    [InlineData("PlaybackController.NextCommandIssued", "players/cmd/next", null)]
+    [InlineData("PlaybackController.PreviousCommandIssued", "players/cmd/previous", null)]
+    public async Task PlaybackController_HandlesHardwareCommandsWithoutSpeechOrShouldEndSession(
+        string requestType,
+        string expectedMaCommand,
+        string? expectedDirectiveType)
+    {
+        var maCommands = new List<string>();
+        var maHandler = new StubHttpMessageHandler(async (req, ct) =>
+        {
+            using var doc = JsonDocument.Parse(await req.Content!.ReadAsStringAsync(ct));
+            var cmd = doc.RootElement.GetProperty("command").GetString()!;
+            if (cmd == "player_queues/get_active_queue")
+                return new HttpResponseMessage(HttpStatusCode.BadGateway);
+
+            maCommands.Add(cmd);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+
+        using var harness = await AlexaHandlerHarness.CreateAsync(maApiUrl: "http://ma.local:8095", maHandler: maHandler);
+        await harness.DeviceStore.UpsertDeviceAsync("echo-1", "Echo", "player-1");
+
+        using var invocation = await harness.InvokeAsync(
+            AlexaHandlerHarness.Request(requestType, deviceId: "echo-1"));
+
+        Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
+        Assert.Contains(expectedMaCommand, maCommands);
+        var body = invocation.Response!.RootElement.GetProperty("response");
+        Assert.False(body.TryGetProperty("outputSpeech", out _));
+        Assert.False(body.TryGetProperty("shouldEndSession", out _));
+
+        if (expectedDirectiveType is not null)
+            Assert.Equal(expectedDirectiveType, body.GetProperty("directives")[0].GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task PlaybackControllerPlay_AutoPairsAndResumesWithoutSpeechOrShouldEndSession()
+    {
+        using var harness = await AlexaHandlerHarness.CreateAsync();
+        harness.PlaybackStore.RecordPlayerPush("player-bt");
+
+        using var invocation = await harness.InvokeAsync(
+            AlexaHandlerHarness.Request("PlaybackController.PlayCommandIssued", deviceId: "echo-bt"));
+
+        Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
+        Assert.Equal("player-bt", (await harness.DeviceStore.GetDeviceAsync("echo-bt"))?.PlayerId);
+        var body = invocation.Response!.RootElement.GetProperty("response");
+        Assert.False(body.TryGetProperty("outputSpeech", out _));
+        Assert.False(body.TryGetProperty("shouldEndSession", out _));
+        Assert.Equal("AudioPlayer.Play", body.GetProperty("directives")[0].GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task PlaybackControllerPlay_WithEmptyQueue_ReturnsEmptyResponseWithoutSpeechOrShouldEndSession()
+    {
+        var maHandler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"queue_id":"q-1","items":0}""", Encoding.UTF8, "application/json")
+        });
+        using var harness = await AlexaHandlerHarness.CreateAsync(maApiUrl: "http://ma.local:8095", maHandler: maHandler);
+        await harness.DeviceStore.UpsertDeviceAsync("echo-1", "Echo", "player-1");
+
+        using var invocation = await harness.InvokeAsync(
+            AlexaHandlerHarness.Request("PlaybackController.PlayCommandIssued", deviceId: "echo-1"));
+
+        Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
+        var body = invocation.Response!.RootElement.GetProperty("response");
+        Assert.False(body.TryGetProperty("outputSpeech", out _));
+        Assert.False(body.TryGetProperty("shouldEndSession", out _));
+        Assert.Empty(body.EnumerateObject());
+    }
+
+    [Fact]
+    public async Task PlaybackNearlyFinished_EnqueuesNextNonOneShotStreamAndSkipsOneShotOrSameToken()
+    {
+        using var harness = await AlexaHandlerHarness.CreateAsync();
+        harness.PlaybackStore.LatestStream = new StreamPayloadDto(
+            "https://media.example.test/next-track.mp3",
+            Title: "Next Track",
+            Token: "token-2");
+
+        using (var enqueue = await harness.InvokeAsync(
+            AlexaHandlerHarness.Request("AudioPlayer.PlaybackNearlyFinished", token: "token-1", deviceId: "echo-1")))
+        {
+            Assert.Equal(StatusCodes.Status200OK, enqueue.StatusCode);
+            var body = enqueue.Response!.RootElement.GetProperty("response");
+            Assert.False(body.TryGetProperty("shouldEndSession", out _));
+            Assert.False(body.TryGetProperty("outputSpeech", out _));
+            var directive = body.GetProperty("directives")[0];
+            Assert.Equal("AudioPlayer.Play", directive.GetProperty("type").GetString());
+            Assert.Equal("ENQUEUE", directive.GetProperty("playBehavior").GetString());
+            var stream = directive.GetProperty("audioItem").GetProperty("stream");
+            Assert.Equal("token-2", stream.GetProperty("token").GetString());
+            Assert.Equal("token-1", stream.GetProperty("expectedPreviousToken").GetString());
+            Assert.Equal(0, stream.GetProperty("offsetInMilliseconds").GetInt64());
+        }
+
+        using (var sameToken = await harness.InvokeAsync(
+            AlexaHandlerHarness.Request("AudioPlayer.PlaybackNearlyFinished", token: "token-2", deviceId: "echo-1")))
+        {
+            Assert.Empty(sameToken.Response!.RootElement.GetProperty("response").EnumerateObject());
+        }
+
+        harness.PlaybackStore.LatestStream = new StreamPayloadDto(
+            "https://media.example.test/flow/stream.mp3",
+            Title: "Flow Stream",
+            Token: "token-3");
+
+        using var oneShot = await harness.InvokeAsync(
+            AlexaHandlerHarness.Request("AudioPlayer.PlaybackNearlyFinished", token: "token-2", deviceId: "echo-1"));
+        Assert.Empty(oneShot.Response!.RootElement.GetProperty("response").EnumerateObject());
+    }
+
+    [Fact]
+    public async Task PlaybackFailed_SetsStoppedStatusAndLogsErrorDetails()
+    {
+        using var harness = await AlexaHandlerHarness.CreateAsync();
+        using (await harness.InvokeAsync(AlexaHandlerHarness.Request("LaunchRequest", deviceId: "echo-1"))) { }
+
+        using var failed = await harness.InvokeAsync(
+            AlexaHandlerHarness.Request(
+                "AudioPlayer.PlaybackFailed",
+                token: "stream-token",
+                deviceId: "echo-1",
+                error: new { type = "MEDIA_ERROR_UNKNOWN", message = "Stream timed out" }));
+
+        Assert.Equal(StatusCodes.Status200OK, failed.StatusCode);
+        Assert.Equal(DevicePlaybackStatus.Stopped, harness.PlaybackStore.GetDevicePlayback("echo-1")?.Status);
+        Assert.Contains(
+            harness.LogStore.GetLogs(),
+            log => log.RequestType == "AudioPlayer.PlaybackFailed" &&
+                log.Result.Contains("MEDIA_ERROR_UNKNOWN") &&
+                log.Result.Contains("Stream timed out"));
+    }
+
+    [Theory]
+    [InlineData("it-IT", "non supporta la riproduzione audio")]
+    [InlineData("en-US", "does not support audio playback")]
+    public async Task SupportedInterfaces_WithoutAudioPlayer_ReturnsLocalizedSpeech(
+        string locale,
+        string expectedSnippet)
+    {
+        using var harness = await AlexaHandlerHarness.CreateAsync();
+        var interfaces = new Dictionary<string, object>();
+
+        using var invocation = await harness.InvokeAsync(
+            AlexaHandlerHarness.Request(
+                "LaunchRequest",
+                deviceId: "echo-no-audio",
+                locale: locale,
+                supportedInterfaces: interfaces));
+
+        Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
+        var body = invocation.Response!.RootElement.GetProperty("response");
+        Assert.False(body.TryGetProperty("directives", out _));
+        Assert.Contains(expectedSnippet, body.GetProperty("outputSpeech").GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task SupportedInterfaces_WithAudioPlayer_ReturnsPlayDirective()
+    {
+        using var harness = await AlexaHandlerHarness.CreateAsync();
+        var interfaces = new Dictionary<string, object> { ["AudioPlayer"] = new { } };
+
+        using var invocation = await harness.InvokeAsync(
+            AlexaHandlerHarness.Request(
+                "LaunchRequest",
+                deviceId: "echo-audio",
+                supportedInterfaces: interfaces));
+
+        Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
+        Assert.Equal(
+            "AudioPlayer.Play",
+            invocation.Response!.RootElement.GetProperty("response").GetProperty("directives")[0].GetProperty("type").GetString());
+    }
+
+    [Theory]
+    [InlineData("AMAZON.LoopOnIntent", "player_queues/repeat", "repeat_mode", "all")]
+    [InlineData("AMAZON.LoopOffIntent", "player_queues/repeat", "repeat_mode", "off")]
+    [InlineData("AMAZON.ShuffleOnIntent", "player_queues/shuffle", "shuffle_enabled", "true")]
+    [InlineData("AMAZON.ShuffleOffIntent", "player_queues/shuffle", "shuffle_enabled", "false")]
+    public async Task QueueModeIntents_ForwardRepeatAndShuffleToMusicAssistant(
+        string intentName,
+        string expectedCommand,
+        string expectedArgName,
+        string expectedValue)
+    {
+        string? capturedCommand = null;
+        string? capturedArgValue = null;
+        var maHandler = new StubHttpMessageHandler(async (req, ct) =>
+        {
+            using var doc = JsonDocument.Parse(await req.Content!.ReadAsStringAsync(ct));
+            var cmd = doc.RootElement.GetProperty("command").GetString()!;
+            if (cmd == "player_queues/get_active_queue")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"queue_id":"q-1","items":4}""", Encoding.UTF8, "application/json")
+                };
+            }
+
+            capturedCommand = cmd;
+            var prop = doc.RootElement.GetProperty("args").GetProperty(expectedArgName);
+            capturedArgValue = prop.ValueKind switch
+            {
+                JsonValueKind.True => "true",
+                JsonValueKind.False => "false",
+                _ => prop.GetString()
+            };
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+
+        using var harness = await AlexaHandlerHarness.CreateAsync(maApiUrl: "http://ma.local:8095", maHandler: maHandler);
+        await harness.DeviceStore.UpsertDeviceAsync("echo-1", "Echo", "player-1");
+
+        using var invocation = await harness.InvokeAsync(
+            AlexaHandlerHarness.Request("IntentRequest", intentName: intentName, deviceId: "echo-1"));
+
+        Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
+        Assert.Equal(expectedCommand, capturedCommand);
+        Assert.Equal(expectedValue, capturedArgValue);
+        Assert.True(invocation.Response!.RootElement.GetProperty("response").GetProperty("shouldEndSession").GetBoolean());
+        Assert.False(invocation.Response.RootElement.GetProperty("response").TryGetProperty("outputSpeech", out _));
+    }
+
+    [Fact]
+    public async Task QueueModeIntent_ReturnsFallbackSpeechWhenUnconfiguredOrEmptyQueue()
+    {
+        using (var unconfigured = await AlexaHandlerHarness.CreateAsync())
+        {
+            using var res = await unconfigured.InvokeAsync(
+                AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.ShuffleOnIntent", deviceId: "echo-1"));
+            Assert.Contains(
+                "can't control",
+                res.Response!.RootElement.GetProperty("response").GetProperty("outputSpeech").GetProperty("text").GetString(),
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        var emptyHandler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"queue_id":"q-1","items":0}""", Encoding.UTF8, "application/json")
+        });
+        using var harness = await AlexaHandlerHarness.CreateAsync(maApiUrl: "http://ma.local:8095", maHandler: emptyHandler);
+        await harness.DeviceStore.UpsertDeviceAsync("echo-1", "Echo", "player-1");
+        using var emptyRes = await harness.InvokeAsync(
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.LoopOnIntent", deviceId: "echo-1"));
+        Assert.Contains(
+            "no active audio stream",
+            emptyRes.Response!.RootElement.GetProperty("response").GetProperty("outputSpeech").GetProperty("text").GetString(),
+            StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task NextIntent_ReturnsErrorSpeechWhenMaCommandFails()
     {
         var maHandler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.BadGateway));
-        using var harness = await HandlerHarness.CreateAsync(maApiUrl: "http://ma.local:8095", maHandler: maHandler);
+        using var harness = await AlexaHandlerHarness.CreateAsync(maApiUrl: "http://ma.local:8095", maHandler: maHandler);
         await harness.DeviceStore.UpsertDeviceAsync("echo-1", "Echo", "player-1");
 
         using var invocation = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "AMAZON.NextIntent", deviceId: "echo-1"));
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.NextIntent", deviceId: "echo-1"));
 
         Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
         var text = invocation.Response!.RootElement
@@ -200,10 +556,10 @@ public sealed class AlexaHandlerTests
     [Fact]
     public async Task HelpIntent_ReturnsSpeechWithoutEndingSession()
     {
-        using var harness = await HandlerHarness.CreateAsync();
+        using var harness = await AlexaHandlerHarness.CreateAsync();
 
         using var invocation = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "AMAZON.HelpIntent"));
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.HelpIntent"));
 
         Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
         var body = invocation.Response!.RootElement.GetProperty("response");
@@ -214,10 +570,10 @@ public sealed class AlexaHandlerTests
     [Fact]
     public async Task UnknownIntent_ReturnsFallbackSpeechAndLogsUnhandledIntent()
     {
-        using var harness = await HandlerHarness.CreateAsync();
+        using var harness = await AlexaHandlerHarness.CreateAsync();
 
         using var invocation = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "RandomCustomIntent", deviceId: "echo-1"));
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "RandomCustomIntent", deviceId: "echo-1"));
 
         Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
         var body = invocation.Response!.RootElement.GetProperty("response");
@@ -233,25 +589,25 @@ public sealed class AlexaHandlerTests
     [Fact]
     public async Task PlaybackFinished_UpdatesDeviceStatusToFinished()
     {
-        using var harness = await HandlerHarness.CreateAsync();
-        using (await harness.InvokeAsync(Request("LaunchRequest", deviceId: "echo-1"))) { }
+        using var harness = await AlexaHandlerHarness.CreateAsync();
+        using (await harness.InvokeAsync(AlexaHandlerHarness.Request("LaunchRequest", deviceId: "echo-1"))) { }
 
         using var invocation = await harness.InvokeAsync(
-            Request("AudioPlayer.PlaybackFinished", token: "stream-token", deviceId: "echo-1"));
+            AlexaHandlerHarness.Request("AudioPlayer.PlaybackFinished", token: "stream-token", deviceId: "echo-1"));
 
         Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
-        Assert.Equal("Finished", harness.PlaybackStore.GetDevicePlayback("echo-1")?.Status);
+        Assert.Equal(DevicePlaybackStatus.Finished, harness.PlaybackStore.GetDevicePlayback("echo-1")?.Status);
     }
 
     [Fact]
     public async Task ResumeIntent_UsesOffsetFromPlaybackStoppedEvent()
     {
-        using var harness = await HandlerHarness.CreateAsync();
-        using (var launch = await harness.InvokeAsync(Request("LaunchRequest", deviceId: "echo-1")))
+        using var harness = await AlexaHandlerHarness.CreateAsync();
+        using (var launch = await harness.InvokeAsync(AlexaHandlerHarness.Request("LaunchRequest", deviceId: "echo-1")))
             Assert.Equal(StatusCodes.Status200OK, launch.StatusCode);
 
         using (var stopped = await harness.InvokeAsync(
-            Request(
+            AlexaHandlerHarness.Request(
                 "AudioPlayer.PlaybackStopped",
                 token: "stream-token",
                 offsetInMilliseconds: 12345,
@@ -260,11 +616,11 @@ public sealed class AlexaHandlerTests
             Assert.Equal(StatusCodes.Status200OK, stopped.StatusCode);
         }
 
-        Assert.Equal("Stopped", harness.PlaybackStore.GetDevicePlayback("echo-1")?.Status);
+        Assert.Equal(DevicePlaybackStatus.Stopped, harness.PlaybackStore.GetDevicePlayback("echo-1")?.Status);
         Assert.Equal(12345, harness.PlaybackStore.GetDevicePlayback("echo-1")?.Stream.OffsetInMilliseconds);
 
         using var resumed = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "AMAZON.ResumeIntent"));
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.ResumeIntent"));
 
         Assert.Equal(StatusCodes.Status200OK, resumed.StatusCode);
         var offset = resumed.Response!.RootElement
@@ -280,7 +636,7 @@ public sealed class AlexaHandlerTests
     [Fact]
     public async Task ResumeIntent_PreservesOffsetLargerThanAlexaNetModelRange()
     {
-        using var harness = await HandlerHarness.CreateAsync();
+        using var harness = await AlexaHandlerHarness.CreateAsync();
         var offset = (long)int.MaxValue + 1;
         harness.PlaybackStore.LatestStream = harness.PlaybackStore.LatestStream! with
         {
@@ -288,7 +644,7 @@ public sealed class AlexaHandlerTests
         };
 
         using var invocation = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "AMAZON.ResumeIntent"));
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.ResumeIntent"));
 
         Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
         var actualOffset = invocation.Response!.RootElement
@@ -306,7 +662,7 @@ public sealed class AlexaHandlerTests
     {
         var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 30, 18, 0, 0, TimeSpan.Zero));
         var maCommands = new List<string>();
-        using var harness = await HandlerHarness.CreateAsync(
+        using var harness = await AlexaHandlerHarness.CreateAsync(
             maApiUrl: "http://ma.local:8095",
             maHandler: new StubHttpMessageHandler(async (req, ct) =>
             {
@@ -319,7 +675,7 @@ public sealed class AlexaHandlerTests
         await harness.DeviceStore.UpsertDeviceAsync("echo-1", "Kitchen Echo", "player-kitchen");
 
         using (var firstPause = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "AMAZON.PauseIntent", deviceId: "echo-1", locale: "it-IT")))
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.PauseIntent", deviceId: "echo-1", locale: "it-IT")))
         {
             Assert.Equal(StatusCodes.Status200OK, firstPause.StatusCode);
         }
@@ -329,7 +685,7 @@ public sealed class AlexaHandlerTests
 
         clock.Advance(TimeSpan.FromSeconds(3));
         using (var echoedStop = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "AMAZON.StopIntent", deviceId: "echo-1", locale: "it-IT")))
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.StopIntent", deviceId: "echo-1", locale: "it-IT")))
         {
             Assert.Equal(StatusCodes.Status200OK, echoedStop.StatusCode);
         }
@@ -337,7 +693,7 @@ public sealed class AlexaHandlerTests
         Assert.Equal(["players/cmd/pause"], maCommands);
 
         using (var genuineSecondPause = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "AMAZON.PauseIntent", deviceId: "echo-1", locale: "it-IT")))
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.PauseIntent", deviceId: "echo-1", locale: "it-IT")))
         {
             Assert.Equal(StatusCodes.Status200OK, genuineSecondPause.StatusCode);
         }
@@ -346,7 +702,7 @@ public sealed class AlexaHandlerTests
 
         clock.Advance(TimeSpan.FromSeconds(9));
         using (var pauseAfterWindow = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "AMAZON.PauseIntent", deviceId: "echo-1", locale: "it-IT")))
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.PauseIntent", deviceId: "echo-1", locale: "it-IT")))
         {
             Assert.Equal(StatusCodes.Status200OK, pauseAfterWindow.StatusCode);
         }
@@ -360,7 +716,7 @@ public sealed class AlexaHandlerTests
         var maCommands = new ConcurrentQueue<string>();
         var resumedQueueId = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var resumeCalls = 0;
-        using var harness = await HandlerHarness.CreateAsync(
+        using var harness = await AlexaHandlerHarness.CreateAsync(
             maApiUrl: "http://ma.local:8095",
             maHandler: new StubHttpMessageHandler(async (req, ct) =>
             {
@@ -393,7 +749,7 @@ public sealed class AlexaHandlerTests
         await harness.DeviceStore.UpsertDeviceAsync("echo-1", "Kitchen Echo", "player-kitchen");
 
         using (var firstResume = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "AMAZON.ResumeIntent", deviceId: "echo-1", locale: "it-IT")))
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.ResumeIntent", deviceId: "echo-1", locale: "it-IT")))
         {
             Assert.Equal(StatusCodes.Status200OK, firstResume.StatusCode);
             var body = firstResume.Response!.RootElement.GetProperty("response");
@@ -408,13 +764,13 @@ public sealed class AlexaHandlerTests
         Assert.Equal(1, Volatile.Read(ref resumeCalls));
 
         using (var secondResume = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "AMAZON.ResumeIntent", deviceId: "echo-1", locale: "it-IT")))
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.ResumeIntent", deviceId: "echo-1", locale: "it-IT")))
         {
             Assert.Equal(StatusCodes.Status200OK, secondResume.StatusCode);
         }
 
         using (var pause = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "AMAZON.PauseIntent", deviceId: "echo-1", locale: "it-IT")))
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.PauseIntent", deviceId: "echo-1", locale: "it-IT")))
         {
             Assert.Equal(StatusCodes.Status200OK, pause.StatusCode);
         }
@@ -428,7 +784,7 @@ public sealed class AlexaHandlerTests
     public async Task ResumeIntent_HandlesEmptyQueueSpeech_AndFallsBackToStoredOneShotStreamWithZeroOffsetWhenMaUnreachable()
     {
         var returnUnreachable = false;
-        using var harness = await HandlerHarness.CreateAsync(
+        using var harness = await AlexaHandlerHarness.CreateAsync(
             maApiUrl: "http://ma.local:8095",
             maHandler: new StubHttpMessageHandler(_ =>
                 returnUnreachable
@@ -450,10 +806,10 @@ public sealed class AlexaHandlerTests
                 PlayerId: "player-kitchen",
                 Token: "tok-old",
                 OffsetInMilliseconds: 15000),
-            "Stopped");
+            DevicePlaybackStatus.Stopped);
 
         using (var emptyQueue = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "AMAZON.ResumeIntent", deviceId: "echo-1", locale: "it-IT")))
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.ResumeIntent", deviceId: "echo-1", locale: "it-IT")))
         {
             Assert.Equal(StatusCodes.Status200OK, emptyQueue.StatusCode);
             var text = emptyQueue.Response!.RootElement
@@ -466,7 +822,7 @@ public sealed class AlexaHandlerTests
 
         returnUnreachable = true;
         using (var fallbackResume = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "AMAZON.ResumeIntent", deviceId: "echo-1", locale: "it-IT")))
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.ResumeIntent", deviceId: "echo-1", locale: "it-IT")))
         {
             Assert.Equal(StatusCodes.Status200OK, fallbackResume.StatusCode);
             var stream = fallbackResume.Response!.RootElement
@@ -479,22 +835,27 @@ public sealed class AlexaHandlerTests
         }
     }
 
-    [Fact]
-    public async Task RequestWithDifferentSkillId_IsUnauthorized()
+    [Theory]
+    [InlineData("invalid", StatusCodes.Status400BadRequest)]
+    [InlineData("wrong-skill", StatusCodes.Status401Unauthorized)]
+    public async Task InvalidOrUnauthorizedRequest_ReturnsExpectedStatus(string mode, int expectedStatus)
     {
-        using var harness = await HandlerHarness.CreateAsync();
+        using var harness = await AlexaHandlerHarness.CreateAsync();
+        var body = mode == "invalid"
+            ? "{ invalid json"
+            : AlexaHandlerHarness.Request("LaunchRequest", skillId: "another-skill");
 
-        using var invocation = await harness.InvokeAsync(Request("LaunchRequest", skillId: "another-skill"));
+        using var invocation = await harness.InvokeAsync(body);
 
-        Assert.Equal(StatusCodes.Status401Unauthorized, invocation.StatusCode);
+        Assert.Equal(expectedStatus, invocation.StatusCode);
     }
 
     [Fact]
     public async Task UnknownRequestType_IsAcknowledged()
     {
-        using var harness = await HandlerHarness.CreateAsync();
+        using var harness = await AlexaHandlerHarness.CreateAsync();
 
-        using var invocation = await harness.InvokeAsync(Request("NewAlexaRequest"));
+        using var invocation = await harness.InvokeAsync(AlexaHandlerHarness.Request("NewAlexaRequest"));
 
         Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
         Assert.Equal(
@@ -504,19 +865,9 @@ public sealed class AlexaHandlerTests
     }
 
     [Fact]
-    public async Task InvalidJson_ReturnsBadRequest()
-    {
-        using var harness = await HandlerHarness.CreateAsync();
-
-        using var invocation = await harness.InvokeAsync("{ invalid json");
-
-        Assert.Equal(StatusCodes.Status400BadRequest, invocation.StatusCode);
-    }
-
-    [Fact]
     public async Task MissingSkillId_DisablesAlexaEndpointWithServiceUnavailable()
     {
-        using var harness = await HandlerHarness.CreateAsync(skillId: "");
+        using var harness = await AlexaHandlerHarness.CreateAsync(skillId: "");
 
         using var invocation = await harness.InvokeAsync("{}");
 
@@ -526,7 +877,7 @@ public sealed class AlexaHandlerTests
     [Fact]
     public async Task OversizedRequest_IsRejectedBeforeParsing()
     {
-        using var harness = await HandlerHarness.CreateAsync();
+        using var harness = await AlexaHandlerHarness.CreateAsync();
         var context = harness.CreateContext();
         context.Request.ContentLength = 256 * 1024 + 1;
 
@@ -545,10 +896,10 @@ public sealed class AlexaHandlerTests
     [InlineData("ja-JP", "You can say pause, resume")]
     public async Task HelpIntent_RespondsInAlexaRequestLocale(string locale, string expectedSnippet)
     {
-        using var harness = await HandlerHarness.CreateAsync();
+        using var harness = await AlexaHandlerHarness.CreateAsync();
 
         using var invocation = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "AMAZON.HelpIntent", locale: locale));
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.HelpIntent", locale: locale));
 
         Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
         var text = invocation.Response!.RootElement
@@ -562,7 +913,7 @@ public sealed class AlexaHandlerTests
     [Fact]
     public async Task LaunchRequest_UsesDedicatedPlayerStreamForEachMappedEcho()
     {
-        using var harness = await HandlerHarness.CreateAsync();
+        using var harness = await AlexaHandlerHarness.CreateAsync();
         await harness.DeviceStore.UpsertDeviceAsync("echo-kitchen", "Kitchen", "player-kitchen");
         await harness.DeviceStore.UpsertDeviceAsync("echo-living", "Living", "player-living");
 
@@ -585,7 +936,7 @@ public sealed class AlexaHandlerTests
         harness.PlaybackStore.LatestStream = livingStream;
         harness.PlaybackStore.UpdateDevicePlaybackForPlayer(livingStream, devices);
 
-        using (var kitchen = await harness.InvokeAsync(Request("LaunchRequest", deviceId: "echo-kitchen")))
+        using (var kitchen = await harness.InvokeAsync(AlexaHandlerHarness.Request("LaunchRequest", deviceId: "echo-kitchen")))
         {
             Assert.Equal(StatusCodes.Status200OK, kitchen.StatusCode);
             var streamUrl = kitchen.Response!.RootElement
@@ -594,7 +945,7 @@ public sealed class AlexaHandlerTests
             Assert.Equal("https://media.example.test/kitchen.mp3", streamUrl);
         }
 
-        using (var living = await harness.InvokeAsync(Request("LaunchRequest", deviceId: "echo-living")))
+        using (var living = await harness.InvokeAsync(AlexaHandlerHarness.Request("LaunchRequest", deviceId: "echo-living")))
         {
             Assert.Equal(StatusCodes.Status200OK, living.StatusCode);
             var streamUrl = living.Response!.RootElement
@@ -607,13 +958,13 @@ public sealed class AlexaHandlerTests
     [Fact]
     public async Task ResumeIntent_ResumesEachEchoOwnStreamAndOffsetIndependently()
     {
-        using var harness = await HandlerHarness.CreateAsync();
+        using var harness = await AlexaHandlerHarness.CreateAsync();
         var kitchenStream = new StreamPayloadDto(
             "https://media.example.test/kitchen.mp3",
             Title: "Kitchen Song",
             Token: "tok-kitchen",
             OffsetInMilliseconds: 42_000);
-        harness.PlaybackStore.TrackDevicePlayback("echo-kitchen", kitchenStream, "Paused");
+        harness.PlaybackStore.TrackDevicePlayback("echo-kitchen", kitchenStream, DevicePlaybackStatus.Paused);
 
         harness.PlaybackStore.LatestStream = new StreamPayloadDto(
             "https://media.example.test/living.mp3",
@@ -622,7 +973,7 @@ public sealed class AlexaHandlerTests
             OffsetInMilliseconds: 5_000);
 
         using var invocation = await harness.InvokeAsync(
-            Request("IntentRequest", intentName: "AMAZON.ResumeIntent", deviceId: "echo-kitchen"));
+            AlexaHandlerHarness.Request("IntentRequest", intentName: "AMAZON.ResumeIntent", deviceId: "echo-kitchen"));
 
         Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
         var stream = invocation.Response!.RootElement
@@ -635,7 +986,7 @@ public sealed class AlexaHandlerTests
     [Fact]
     public async Task LaunchRequest_PrefersNewerGlobalStreamWhenPushHasNoPlayerId()
     {
-        using var harness = await HandlerHarness.CreateAsync();
+        using var harness = await AlexaHandlerHarness.CreateAsync();
         await harness.DeviceStore.UpsertDeviceAsync("echo-kitchen", "Kitchen", "player-kitchen");
         var devices = await harness.DeviceStore.GetAllDevicesAsync();
 
@@ -655,7 +1006,7 @@ public sealed class AlexaHandlerTests
             UpdatedAtUtc: new DateTime(2026, 12, 18, 19, 1, 0, DateTimeKind.Utc),
             Token: "tok-new");
 
-        using var invocation = await harness.InvokeAsync(Request("LaunchRequest", deviceId: "echo-kitchen"));
+        using var invocation = await harness.InvokeAsync(AlexaHandlerHarness.Request("LaunchRequest", deviceId: "echo-kitchen"));
         Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
         var streamUrl = invocation.Response!.RootElement
             .GetProperty("response").GetProperty("directives")[0]
@@ -663,142 +1014,124 @@ public sealed class AlexaHandlerTests
         Assert.Equal("https://media.example.test/newer-global.mp3", streamUrl);
     }
 
-    private static string Request(
-        string type,
-        string? skillId = null,
-        string? intentName = null,
-        string? token = null,
-        long? offsetInMilliseconds = null,
-        string? deviceId = null,
-        string? locale = null)
+    [Theory]
+    [InlineData("LaunchRequest", null)]
+    [InlineData("IntentRequest", "PlayMusicIntent")]
+    [InlineData("IntentRequest", "PlayAudio")]
+    public async Task AutoPair_LinksUnmappedEchoWithoutMusicAssistantApi(string requestType, string? intentName)
     {
-        var request = new Dictionary<string, object?> { ["type"] = type };
-        if (intentName is not null) request["intent"] = new { name = intentName };
-        if (token is not null) request["token"] = token;
-        if (offsetInMilliseconds is not null) request["offsetInMilliseconds"] = offsetInMilliseconds;
-        if (locale is not null) request["locale"] = locale;
-        return JsonSerializer.Serialize(new
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero));
+        using var harness = await AlexaHandlerHarness.CreateAsync(timeProvider: clock);
+        harness.PlaybackStore.RecordPlayerPush("player-kitchen");
+
+        using var invocation = await harness.InvokeAsync(
+            AlexaHandlerHarness.Request(requestType, intentName: intentName, deviceId: "echo-new"));
+
+        Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
+        var device = await harness.DeviceStore.GetDeviceAsync("echo-new");
+        Assert.NotNull(device);
+        Assert.Equal("player-kitchen", device.PlayerId);
+        Assert.Equal("New Echo", device.FriendlyName);
+        Assert.Contains(harness.LogStore.GetLogs(), log => log.RequestType == "AutoPair");
+    }
+
+    [Fact]
+    public async Task AutoPair_RenamesDefaultEchoFromMusicAssistantPlayers()
+    {
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero));
+        var maHandler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
-            context = new
-            {
-                System = new
-                {
-                    application = new { applicationId = skillId ?? SkillId },
-                    device = deviceId is null ? null : new { deviceId }
-                }
-            },
-            request
+            Content = new StringContent(
+                """[{"player_id":"player-kitchen","name":"Echo Dot Cucina"}]""",
+                Encoding.UTF8,
+                "application/json")
         });
+        using var harness = await AlexaHandlerHarness.CreateAsync(
+            maApiUrl: "http://ma.local:8095",
+            maHandler: maHandler,
+            timeProvider: clock);
+        harness.PlaybackStore.RecordPlayerPush("player-kitchen");
+
+        using var invocation = await harness.InvokeAsync(AlexaHandlerHarness.Request("LaunchRequest", deviceId: "echo-new"));
+
+        Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
+        var device = await harness.DeviceStore.GetDeviceAsync("echo-new");
+        Assert.Equal("player-kitchen", device?.PlayerId);
+        Assert.Equal("Echo Dot Cucina", device?.FriendlyName);
     }
 
-    private sealed class HandlerHarness : IDisposable
+    [Fact]
+    public async Task AutoPair_PreservesCustomFriendlyNameWhenLinking()
     {
-        private readonly HttpClient _httpClient;
-        private readonly MemoryCache _cache = new(new MemoryCacheOptions { SizeLimit = 32 });
-        private readonly ServiceProvider _services = new ServiceCollection()
-            .AddLogging()
-            .AddProblemDetails()
-            .Configure<JsonOptions>(_ => { })
-            .BuildServiceProvider();
-
-        private HandlerHarness(
-            string skillId,
-            string maApiUrl,
-            HttpMessageHandler? maHandler,
-            TimeProvider? timeProvider)
+        var maCalls = 0;
+        var maHandler = new StubHttpMessageHandler(_ =>
         {
-            var clock = timeProvider ?? TimeProvider.System;
-            _httpClient = maHandler is null ? new HttpClient() : new HttpClient(maHandler);
-            if (!string.IsNullOrWhiteSpace(maApiUrl))
-                _httpClient.BaseAddress = new Uri($"{maApiUrl}/");
-
-            var config = new BridgeOptions
+            Interlocked.Increment(ref maCalls);
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Alexa = new()
-                {
-                    SkillId = skillId,
-                    VerifySignature = false
-                },
-                Authentication = new()
-                {
-                    Username = "test",
-                    Password = "temporary-test-password"
-                },
-                MusicAssistant = new()
-                {
-                    ApiUrl = maApiUrl
-                }
+                Content = new StringContent(
+                    """[{"player_id":"player-kitchen","name":"Echo Dot Cucina"}]""",
+                    Encoding.UTF8,
+                    "application/json")
             };
-            var options = Options.Create(config);
-            DeviceStore = new InMemoryDeviceStore(clock);
-            PlaybackStore = new InMemoryPlaybackStateStore(clock);
-            LogStore = new InMemoryInvocationLogStore(clock);
-            PlaybackStore.LatestStream = new StreamPayloadDto(
-                "https://media.example.test/track.mp3",
-                Title: "Test track",
-                Artist: "Test artist",
-                ImageUrl: "https://media.example.test/art.jpg",
-                Token: "stream-token");
-            var maClient = new MusicAssistantClient(
-                _httpClient,
-                options,
-                NullLogger<MusicAssistantClient>.Instance);
-            Handler = new AlexaHandler(
-                options,
-                DeviceStore,
-                PlaybackStore,
-                LogStore,
-                maClient,
-                new AlexaSignatureVerifier(
-                    new AlexaCertificateClient(_httpClient, _cache, clock),
-                    clock,
-                    NullLogger<AlexaSignatureVerifier>.Instance),
-                new AlexaSpeechLocalizer(),
-                clock);
-        }
+        });
+        using var harness = await AlexaHandlerHarness.CreateAsync(
+            maApiUrl: "http://ma.local:8095",
+            maHandler: maHandler);
+        await harness.DeviceStore.UpsertDeviceAsync("echo-custom", "Taverna", "");
+        harness.PlaybackStore.RecordPlayerPush("player-kitchen");
 
-        public static Task<HandlerHarness> CreateAsync(
-            string skillId = SkillId,
-            string maApiUrl = "",
-            HttpMessageHandler? maHandler = null,
-            TimeProvider? timeProvider = null) =>
-            Task.FromResult(new HandlerHarness(skillId, maApiUrl, maHandler, timeProvider));
+        using var invocation = await harness.InvokeAsync(AlexaHandlerHarness.Request("LaunchRequest", deviceId: "echo-custom"));
 
-        public InMemoryDeviceStore DeviceStore { get; }
-        public InMemoryPlaybackStateStore PlaybackStore { get; }
-        public InMemoryInvocationLogStore LogStore { get; }
-        public AlexaHandler Handler { get; }
-
-        public DefaultHttpContext CreateContext() => new() { RequestServices = _services };
-
-        public async Task<InvocationResponse> InvokeAsync(string body)
-        {
-            var context = CreateContext();
-            var requestBytes = Encoding.UTF8.GetBytes(body);
-            context.Request.Body = new MemoryStream(requestBytes);
-            context.Request.ContentLength = requestBytes.Length;
-            context.Response.Body = new MemoryStream();
-
-            var result = await Handler.HandleAsync(context.Request);
-            await result.ExecuteAsync(context);
-
-            if (context.Response.Body.Length == 0)
-                return new InvocationResponse(context.Response.StatusCode, null);
-
-            context.Response.Body.Position = 0;
-            return new InvocationResponse(context.Response.StatusCode, await JsonDocument.ParseAsync(context.Response.Body));
-        }
-
-        public void Dispose()
-        {
-            _cache.Dispose();
-            _httpClient.Dispose();
-            _services.Dispose();
-        }
+        Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
+        var device = await harness.DeviceStore.GetDeviceAsync("echo-custom");
+        Assert.Equal("player-kitchen", device?.PlayerId);
+        Assert.Equal("Taverna", device?.FriendlyName);
+        Assert.Equal(0, maCalls);
     }
 
-    private sealed record InvocationResponse(int StatusCode, JsonDocument? Response) : IDisposable
+    [Fact]
+    public async Task AutoPair_FallsBackToDefaultNameWhenRenameLookupTimesOut()
     {
-        public void Dispose() => Response?.Dispose();
+        var maHandler = new StubHttpMessageHandler(async (_, ct) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        using var harness = await AlexaHandlerHarness.CreateAsync(
+            maApiUrl: "http://ma.local:8095",
+            maHandler: maHandler);
+        harness.PlaybackStore.RecordPlayerPush("player-slow");
+
+        using var invocation = await harness.InvokeAsync(AlexaHandlerHarness.Request("LaunchRequest", deviceId: "echo-slow"));
+
+        Assert.Equal(StatusCodes.Status200OK, invocation.StatusCode);
+        var device = await harness.DeviceStore.GetDeviceAsync("echo-slow");
+        Assert.Equal("player-slow", device?.PlayerId);
+        Assert.Equal("New Echo", device?.FriendlyName);
+    }
+
+    [Fact]
+    public async Task AutoPair_SkipsWhenAmbiguousAlreadyAssignedOrExpired()
+    {
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero));
+        using var harness = await AlexaHandlerHarness.CreateAsync(timeProvider: clock);
+        await harness.DeviceStore.UpsertDeviceAsync("echo-existing", "Living", "player-living");
+
+        harness.PlaybackStore.RecordPlayerPush("player-a");
+        harness.PlaybackStore.RecordPlayerPush("player-b");
+        using (await harness.InvokeAsync(AlexaHandlerHarness.Request("LaunchRequest", deviceId: "echo-ambiguous"))) { }
+        Assert.Equal("", (await harness.DeviceStore.GetDeviceAsync("echo-ambiguous"))?.PlayerId);
+
+        clock.Advance(TimeSpan.FromSeconds(13));
+        harness.PlaybackStore.RecordPlayerPush("player-living");
+        using (await harness.InvokeAsync(AlexaHandlerHarness.Request("LaunchRequest", deviceId: "echo-assigned"))) { }
+        Assert.Equal("", (await harness.DeviceStore.GetDeviceAsync("echo-assigned"))?.PlayerId);
+
+        clock.Advance(TimeSpan.FromSeconds(13));
+        harness.PlaybackStore.RecordPlayerPush("player-expired");
+        clock.Advance(TimeSpan.FromSeconds(13));
+        using (await harness.InvokeAsync(AlexaHandlerHarness.Request("LaunchRequest", deviceId: "echo-expired"))) { }
+        Assert.Equal("", (await harness.DeviceStore.GetDeviceAsync("echo-expired"))?.PlayerId);
     }
 }

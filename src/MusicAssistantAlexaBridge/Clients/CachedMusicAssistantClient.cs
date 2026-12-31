@@ -31,7 +31,7 @@ public sealed class CachedMusicAssistantClient(
 
     public Task<bool> SendPlayerCommandAsync(
         string playerId,
-        string command,
+        MusicAssistantPlayerCommand command,
         CancellationToken cancellationToken = default) =>
         CreateClient().SendPlayerCommandAsync(playerId, command, cancellationToken);
 
@@ -44,6 +44,24 @@ public sealed class CachedMusicAssistantClient(
         string queueId,
         CancellationToken cancellationToken = default) =>
         CreateClient().ResumeQueueAsync(queueId, cancellationToken);
+
+    public Task<bool> PlayQueueIndexAsync(
+        string queueId,
+        int index,
+        CancellationToken cancellationToken = default) =>
+        CreateClient().PlayQueueIndexAsync(queueId, index, cancellationToken);
+
+    public Task<bool> SetQueueRepeatAsync(
+        string queueId,
+        MusicAssistantRepeatMode repeatMode,
+        CancellationToken cancellationToken = default) =>
+        CreateClient().SetQueueRepeatAsync(queueId, repeatMode, cancellationToken);
+
+    public Task<bool> SetQueueShuffleAsync(
+        string queueId,
+        bool shuffleEnabled,
+        CancellationToken cancellationToken = default) =>
+        CreateClient().SetQueueShuffleAsync(queueId, shuffleEnabled, cancellationToken);
 
     public async Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default)
     {

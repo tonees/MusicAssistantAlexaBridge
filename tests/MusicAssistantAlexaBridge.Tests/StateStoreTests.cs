@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Options;
 using MusicAssistantAlexaBridge.Configurations;
 using MusicAssistantAlexaBridge.DTOs;
+using MusicAssistantAlexaBridge.Models;
 using MusicAssistantAlexaBridge.Services;
 using MusicAssistantAlexaBridge.Storage.Json;
 using Xunit;
@@ -36,23 +37,23 @@ public sealed class StateStoreTests : IDisposable
         playbackStore.TrackDevicePlayback(
             "echo-1",
             new StreamPayloadDto("https://media.example.test/one.mp3", "Track One", Token: "token-1"),
-            "Starting");
+            DevicePlaybackStatus.Starting);
         playbackStore.TrackDevicePlayback(
             "echo-2",
             new StreamPayloadDto("https://media.example.test/two.mp3", "Track Two", Token: "token-2"),
-            "Starting");
+            DevicePlaybackStatus.Starting);
 
-        playbackStore.UpdateDevicePlayback("echo-1", "Stopped", "token-1", 12_000);
-        playbackStore.UpdateDevicePlayback("echo-1", "Playing", "old-token");
+        playbackStore.UpdateDevicePlayback("echo-1", DevicePlaybackStatus.Stopped, "token-1", 12_000);
+        playbackStore.UpdateDevicePlayback("echo-1", DevicePlaybackStatus.Playing, "old-token");
 
         var firstPlayback = playbackStore.GetDevicePlayback("echo-1");
         var secondPlayback = playbackStore.GetDevicePlayback("echo-2");
 
         Assert.Equal("Track One", firstPlayback?.Stream.Title);
-        Assert.Equal("Stopped", firstPlayback?.Status);
+        Assert.Equal(DevicePlaybackStatus.Stopped, firstPlayback?.Status);
         Assert.Equal(12_000, firstPlayback?.Stream.OffsetInMilliseconds);
         Assert.Equal("Track Two", secondPlayback?.Stream.Title);
-        Assert.Equal("Starting", secondPlayback?.Status);
+        Assert.Equal(DevicePlaybackStatus.Starting, secondPlayback?.Status);
     }
 
     [Fact]
@@ -100,7 +101,7 @@ public sealed class StateStoreTests : IDisposable
         playbackStore.TrackDevicePlayback(
             "echo-1",
             new StreamPayloadDto("https://flow.example.com/stream.mp3", "Song 1", PlayerId: "Kitchen Echo", Token: "tok-1"),
-            "Playing");
+            DevicePlaybackStatus.Playing);
 
         playbackStore.UpdateDevicePlaybackForPlayer(
             new StreamPayloadDto("https://flow.example.com/other.mp3", "Ignored Song", PlayerId: null, Token: "tok-2"),
@@ -113,7 +114,7 @@ public sealed class StateStoreTests : IDisposable
         var updated = playbackStore.GetDevicePlayback("echo-1");
         Assert.Equal("Song 2", updated?.Stream.Title);
         Assert.Equal("Artist 2", updated?.Stream.Artist);
-        Assert.Equal("Playing", updated?.Status);
+        Assert.Equal(DevicePlaybackStatus.Playing, updated?.Status);
         Assert.Equal("tok-1", updated?.Stream.Token);
     }
 
@@ -182,6 +183,48 @@ public sealed class StateStoreTests : IDisposable
 
         await store.InitializeAsync();
         Assert.True(await store.CheckHealthAsync());
+    }
+
+    [Theory]
+    [InlineData(DevicePlaybackStatus.Starting, "\"Starting\"")]
+    [InlineData(DevicePlaybackStatus.Playing, "\"Playing\"")]
+    [InlineData(DevicePlaybackStatus.Paused, "\"Paused\"")]
+    [InlineData(DevicePlaybackStatus.Stopped, "\"Stopped\"")]
+    [InlineData(DevicePlaybackStatus.Finished, "\"Finished\"")]
+    public void DevicePlaybackStatus_SerializesAndDeserializesAsExpectedString(
+        DevicePlaybackStatus status,
+        string expectedJson)
+    {
+        var json = JsonSerializer.Serialize(status);
+        Assert.Equal(expectedJson, json);
+        Assert.Equal(status, JsonSerializer.Deserialize<DevicePlaybackStatus>(json));
+    }
+
+    [Fact]
+    public void RecentPlayerPush_ReturnsCandidateOnlyWhenSingleUnassignedAndWithinWindow()
+    {
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero));
+        var playbackStore = new InMemoryPlaybackStateStore(clock);
+        var assigned = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "player-existing" };
+
+        Assert.Null(playbackStore.TryGetUnambiguousRecentPushPlayerId(assigned));
+
+        playbackStore.RecordPlayerPush("player-existing");
+        Assert.Null(playbackStore.TryGetUnambiguousRecentPushPlayerId(assigned));
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        playbackStore.RecordPlayerPush("player-new");
+        Assert.Equal("player-new", playbackStore.TryGetUnambiguousRecentPushPlayerId(assigned));
+
+        clock.Advance(TimeSpan.FromSeconds(5));
+        playbackStore.RecordPlayerPush("player-other");
+        Assert.Null(playbackStore.TryGetUnambiguousRecentPushPlayerId(assigned));
+
+        clock.Advance(TimeSpan.FromSeconds(8));
+        Assert.Equal("player-other", playbackStore.TryGetUnambiguousRecentPushPlayerId(assigned));
+
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.Null(playbackStore.TryGetUnambiguousRecentPushPlayerId(assigned));
     }
 
     public void Dispose()

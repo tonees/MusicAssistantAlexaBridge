@@ -1,6 +1,8 @@
+using MusicAssistantAlexaBridge.Models;
+
 namespace MusicAssistantAlexaBridge.DTOs;
 
 public sealed record DevicePlaybackDto(
     StreamPayloadDto Stream,
-    string Status,
+    DevicePlaybackStatus Status,
     DateTime UpdatedAtUtc);

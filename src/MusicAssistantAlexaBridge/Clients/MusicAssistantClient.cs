@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Options;
 using MusicAssistantAlexaBridge.Abstractions;
 using MusicAssistantAlexaBridge.Configurations;
@@ -16,38 +17,28 @@ public sealed partial class MusicAssistantClient(
     ILogger<MusicAssistantClient> logger) : IMusicAssistantClient
 {
     public bool IsConfigured => !string.IsNullOrWhiteSpace(cfg.Value.MusicAssistant.ApiUrl);
-    public async Task<bool> SendPlayerCommandAsync(
+
+    public Task<bool> SendPlayerCommandAsync(
         string playerId,
-        string command,
+        MusicAssistantPlayerCommand command,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(cfg.Value.MusicAssistant.ApiUrl) || string.IsNullOrWhiteSpace(playerId))
-            return false;
+        if (!IsConfigured || string.IsNullOrWhiteSpace(playerId))
+            return Task.FromResult(false);
 
-        using var req = new HttpRequestMessage(HttpMethod.Post, "api");
-        if (!string.IsNullOrEmpty(cfg.Value.MusicAssistant.Token))
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.Value.MusicAssistant.Token);
+        var commandName = command switch
+        {
+            MusicAssistantPlayerCommand.Pause => "pause",
+            MusicAssistantPlayerCommand.Stop => "stop",
+            MusicAssistantPlayerCommand.Next => "next",
+            MusicAssistantPlayerCommand.Previous => "previous",
+            _ => throw new ArgumentOutOfRangeException(nameof(command), command, "Unsupported Music Assistant player command.")
+        };
 
         var body = new MusicAssistantCommandRequestDto(
-            Command: $"players/cmd/{command}",
+            Command: $"players/cmd/{commandName}",
             Args: new MusicAssistantCommandArgsDto(playerId));
-        req.Content = JsonContent.Create(body, BridgeJsonContext.Default.MusicAssistantCommandRequestDto);
-
-        try
-        {
-            using var res = await httpClient.SendAsync(req, cancellationToken);
-            return res.IsSuccessStatusCode;
-        }
-        catch (HttpRequestException ex)
-        {
-            LogSendCommandFailed(logger, ex);
-            return false;
-        }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            LogSendCommandTimedOut(logger, ex);
-            return false;
-        }
+        return PostCommandAsync(body, BridgeJsonContext.Default.MusicAssistantCommandRequestDto, cancellationToken);
     }
 
     public async Task<MusicAssistantQueueProbeResult> GetActiveQueueAsync(
@@ -55,22 +46,18 @@ public sealed partial class MusicAssistantClient(
         CancellationToken cancellationToken = default)
     {
         if (!IsConfigured || string.IsNullOrWhiteSpace(playerId))
-            return new(false, null, false);
-
-        using var req = new HttpRequestMessage(HttpMethod.Post, "api");
-        if (!string.IsNullOrEmpty(cfg.Value.MusicAssistant.Token))
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.Value.MusicAssistant.Token);
+            return new(MusicAssistantQueueProbeStatus.Unreachable);
 
         var body = new MusicAssistantCommandRequestDto(
             Command: "player_queues/get_active_queue",
             Args: new MusicAssistantCommandArgsDto(playerId));
-        req.Content = JsonContent.Create(body, BridgeJsonContext.Default.MusicAssistantCommandRequestDto);
+        using var req = CreateApiRequest(body, BridgeJsonContext.Default.MusicAssistantCommandRequestDto);
 
         try
         {
             using var res = await httpClient.SendAsync(req, cancellationToken);
             if (!res.IsSuccessStatusCode)
-                return new(false, null, false);
+                return new(MusicAssistantQueueProbeStatus.Unreachable);
 
             await using var stream = await res.Content.ReadAsStreamAsync(cancellationToken);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
@@ -80,78 +67,98 @@ public sealed partial class MusicAssistantClient(
                     ? resultElement
                     : root;
 
-            if (queueElement.ValueKind == JsonValueKind.Null)
-                return new(true, null, false);
-
-            if (queueElement.ValueKind != JsonValueKind.Object)
-                return new(false, null, false);
-
-            var queueId = ReadStringProperty(queueElement, "queue_id") ?? playerId;
-            var hasCurrentItem = queueElement.TryGetProperty("current_item", out var currentItem) &&
-                currentItem.ValueKind == JsonValueKind.Object;
-            var hasQueuedItems = queueElement.TryGetProperty("items", out var itemsProp) &&
-                ((itemsProp.ValueKind == JsonValueKind.Number && itemsProp.TryGetInt32(out var count) && count > 0) ||
-                 (itemsProp.ValueKind == JsonValueKind.Array && itemsProp.GetArrayLength() > 0));
-
-            return new(true, queueId, hasCurrentItem || hasQueuedItems);
+            return queueElement.ValueKind switch
+            {
+                JsonValueKind.Null => new(MusicAssistantQueueProbeStatus.Empty),
+                JsonValueKind.Object => ParseActiveQueue(queueElement, playerId),
+                _ => new(MusicAssistantQueueProbeStatus.Unreachable)
+            };
         }
         catch (HttpRequestException ex)
         {
             LogSendCommandFailed(logger, ex);
-            return new(false, null, false);
+            return new(MusicAssistantQueueProbeStatus.Unreachable);
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             LogSendCommandTimedOut(logger, ex);
-            return new(false, null, false);
+            return new(MusicAssistantQueueProbeStatus.Unreachable);
         }
         catch (JsonException ex)
         {
             LogSendCommandFailed(logger, ex);
-            return new(false, null, false);
+            return new(MusicAssistantQueueProbeStatus.Unreachable);
         }
     }
 
-    public async Task<bool> ResumeQueueAsync(
+    public Task<bool> ResumeQueueAsync(
         string queueId,
         CancellationToken cancellationToken = default)
     {
         if (!IsConfigured || string.IsNullOrWhiteSpace(queueId))
-            return false;
-
-        using var req = new HttpRequestMessage(HttpMethod.Post, "api");
-        if (!string.IsNullOrEmpty(cfg.Value.MusicAssistant.Token))
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.Value.MusicAssistant.Token);
+            return Task.FromResult(false);
 
         var body = new MusicAssistantQueueCommandRequestDto(
             Command: "player_queues/resume",
             Args: new MusicAssistantQueueCommandArgsDto(queueId));
-        req.Content = JsonContent.Create(body, BridgeJsonContext.Default.MusicAssistantQueueCommandRequestDto);
+        return PostCommandAsync(body, BridgeJsonContext.Default.MusicAssistantQueueCommandRequestDto, cancellationToken);
+    }
 
-        try
+    public Task<bool> PlayQueueIndexAsync(
+        string queueId,
+        int index,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured || string.IsNullOrWhiteSpace(queueId) || index < 0)
+            return Task.FromResult(false);
+
+        var body = new MusicAssistantPlayIndexRequestDto(
+            Command: "player_queues/play_index",
+            Args: new MusicAssistantPlayIndexArgsDto(queueId, index));
+        return PostCommandAsync(body, BridgeJsonContext.Default.MusicAssistantPlayIndexRequestDto, cancellationToken);
+    }
+
+    public Task<bool> SetQueueRepeatAsync(
+        string queueId,
+        MusicAssistantRepeatMode repeatMode,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured || string.IsNullOrWhiteSpace(queueId))
+            return Task.FromResult(false);
+
+        var mode = repeatMode switch
         {
-            using var res = await httpClient.SendAsync(req, cancellationToken);
-            return res.IsSuccessStatusCode;
-        }
-        catch (HttpRequestException ex)
-        {
-            LogSendCommandFailed(logger, ex);
-            return false;
-        }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
-        {
-            LogSendCommandTimedOut(logger, ex);
-            return false;
-        }
-        catch (ObjectDisposedException)
-        {
-            return false;
-        }
+            MusicAssistantRepeatMode.Off => "off",
+            MusicAssistantRepeatMode.One => "one",
+            MusicAssistantRepeatMode.All => "all",
+            _ => throw new ArgumentOutOfRangeException(nameof(repeatMode), repeatMode, "Unsupported Music Assistant repeat mode.")
+        };
+
+        var body = new MusicAssistantRepeatRequestDto(
+            Command: "player_queues/repeat",
+            Args: new MusicAssistantRepeatArgsDto(queueId, mode));
+        return PostCommandAsync(body, BridgeJsonContext.Default.MusicAssistantRepeatRequestDto, cancellationToken);
+    }
+
+    public Task<bool> SetQueueShuffleAsync(
+        string queueId,
+        bool shuffleEnabled,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured || string.IsNullOrWhiteSpace(queueId))
+            return Task.FromResult(false);
+
+        var body = new MusicAssistantShuffleRequestDto(
+            Command: "player_queues/shuffle",
+            Args: new MusicAssistantShuffleArgsDto(queueId, shuffleEnabled));
+        return PostCommandAsync(body, BridgeJsonContext.Default.MusicAssistantShuffleRequestDto, cancellationToken);
     }
 
     public async Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(cfg.Value.MusicAssistant.ApiUrl)) return false;
+        if (!IsConfigured)
+            return false;
+
         try
         {
             using var res = await httpClient.GetAsync("", cancellationToken);
@@ -175,11 +182,7 @@ public sealed partial class MusicAssistantClient(
         if (!IsConfigured)
             return null;
 
-        using var req = new HttpRequestMessage(HttpMethod.Post, "api");
-        if (!string.IsNullOrEmpty(cfg.Value.MusicAssistant.Token))
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.Value.MusicAssistant.Token);
-
-        req.Content = JsonContent.Create(
+        using var req = CreateApiRequest(
             new MusicAssistantSimpleCommandRequestDto("players/all"),
             BridgeJsonContext.Default.MusicAssistantSimpleCommandRequestDto);
 
@@ -255,6 +258,63 @@ public sealed partial class MusicAssistantClient(
         }
     }
 
+    private HttpRequestMessage CreateApiRequest<T>(T body, JsonTypeInfo<T> typeInfo)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, "api");
+        if (!string.IsNullOrEmpty(cfg.Value.MusicAssistant.Token))
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.Value.MusicAssistant.Token);
+
+        req.Content = JsonContent.Create(body, typeInfo);
+        return req;
+    }
+
+    private async Task<bool> PostCommandAsync<T>(
+        T body,
+        JsonTypeInfo<T> typeInfo,
+        CancellationToken cancellationToken)
+    {
+        using var req = CreateApiRequest(body, typeInfo);
+        try
+        {
+            using var res = await httpClient.SendAsync(req, cancellationToken);
+            return res.IsSuccessStatusCode;
+        }
+        catch (HttpRequestException ex)
+        {
+            LogSendCommandFailed(logger, ex);
+            return false;
+        }
+        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogSendCommandTimedOut(logger, ex);
+            return false;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    private static MusicAssistantQueueProbeResult ParseActiveQueue(
+        JsonElement queueElement,
+        string fallbackPlayerId)
+    {
+        var queueId = ReadStringProperty(queueElement, "queue_id") ?? fallbackPlayerId;
+        var currentIndex = ReadNonNegativeIntProperty(queueElement, "current_index");
+        var hasCurrentItem = queueElement.TryGetProperty("current_item", out var currentItem) &&
+            currentItem.ValueKind == JsonValueKind.Object;
+        var hasQueuedItems = queueElement.TryGetProperty("items", out var itemsProp) &&
+            ((itemsProp.ValueKind == JsonValueKind.Number && itemsProp.TryGetInt32(out var count) && count > 0) ||
+             (itemsProp.ValueKind == JsonValueKind.Array && itemsProp.GetArrayLength() > 0));
+
+        return new(
+            hasCurrentItem || hasQueuedItems
+                ? MusicAssistantQueueProbeStatus.Ready
+                : MusicAssistantQueueProbeStatus.Empty,
+            queueId,
+            currentIndex);
+    }
+
     private static string? ReadStringProperty(JsonElement obj, string propertyName)
     {
         if (!obj.TryGetProperty(propertyName, out var prop) || prop.ValueKind != JsonValueKind.String)
@@ -263,6 +323,14 @@ public sealed partial class MusicAssistantClient(
         var value = prop.GetString()?.Trim();
         return string.IsNullOrEmpty(value) ? null : value;
     }
+
+    private static int? ReadNonNegativeIntProperty(JsonElement obj, string propertyName) =>
+        obj.TryGetProperty(propertyName, out var prop) &&
+        prop.ValueKind == JsonValueKind.Number &&
+        prop.TryGetInt32(out var value) &&
+        value >= 0
+            ? value
+            : null;
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to send the Music Assistant command.")]
     private static partial void LogSendCommandFailed(ILogger logger, Exception exception);

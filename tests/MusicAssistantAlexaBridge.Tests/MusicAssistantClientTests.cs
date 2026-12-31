@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MusicAssistantAlexaBridge.Clients;
 using MusicAssistantAlexaBridge.Configurations;
+using MusicAssistantAlexaBridge.Models;
 using Xunit;
 
 namespace MusicAssistantAlexaBridge.Tests;
@@ -30,7 +31,7 @@ public sealed class MusicAssistantClientTests
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://ma.local:8095/") };
         var client = CreateClient(http, "http://ma.local:8095", "ma-secret");
 
-        var result = await client.SendPlayerCommandAsync("player-1", "next");
+        var result = await client.SendPlayerCommandAsync("player-1", MusicAssistantPlayerCommand.Next);
 
         Assert.True(result);
         Assert.Equal("http://ma.local:8095/api", capturedUri?.ToString());
@@ -47,7 +48,7 @@ public sealed class MusicAssistantClientTests
         using var http = new HttpClient();
         var client = CreateClient(http, apiUrl: "", token: "");
 
-        Assert.False(await client.SendPlayerCommandAsync("player-1", "pause"));
+        Assert.False(await client.SendPlayerCommandAsync("player-1", MusicAssistantPlayerCommand.Pause));
     }
 
     [Fact]
@@ -57,7 +58,7 @@ public sealed class MusicAssistantClientTests
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://ma.local:8095/") };
         var client = CreateClient(http, "http://ma.local:8095", "");
 
-        Assert.False(await client.SendPlayerCommandAsync("player-1", "pause"));
+        Assert.False(await client.SendPlayerCommandAsync("player-1", MusicAssistantPlayerCommand.Pause));
     }
 
     [Theory]
@@ -197,6 +198,89 @@ public sealed class MusicAssistantClientTests
         releaseHealthCall.SetResult();
         await Task.WhenAll(healthRequests);
         Assert.Equal(1, healthCalls);
+    }
+
+    [Fact]
+    public async Task GetActiveQueue_ParsesReadyWithCurrentIndexEmptyAndUnreachable()
+    {
+        using var unconfiguredHttp = new HttpClient();
+        var unconfigured = CreateClient(unconfiguredHttp, "", "");
+        var unconfiguredResult = await unconfigured.GetActiveQueueAsync("player-1");
+        Assert.Equal(MusicAssistantQueueProbeStatus.Unreachable, unconfiguredResult.Status);
+
+        var statusCode = HttpStatusCode.OK;
+        var body = """{"result":{"queue_id":"q-1","current_index":4,"items":10}}""";
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(statusCode)
+        {
+            Content = new StringContent(body)
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://ma.local:8095/") };
+        var client = CreateClient(http, "http://ma.local:8095", "token");
+
+        var ready = await client.GetActiveQueueAsync("player-1");
+        Assert.Equal(MusicAssistantQueueProbeStatus.Ready, ready.Status);
+        Assert.Equal("q-1", ready.QueueId);
+        Assert.Equal(4, ready.CurrentIndex);
+
+        body = """{"result":{"queue_id":"q-1","items":0}}""";
+        var emptyItems = await client.GetActiveQueueAsync("player-1");
+        Assert.Equal(MusicAssistantQueueProbeStatus.Empty, emptyItems.Status);
+        Assert.Equal("q-1", emptyItems.QueueId);
+        Assert.Null(emptyItems.CurrentIndex);
+
+        body = """{"result":null}""";
+        var emptyNull = await client.GetActiveQueueAsync("player-1");
+        Assert.Equal(MusicAssistantQueueProbeStatus.Empty, emptyNull.Status);
+        Assert.Null(emptyNull.QueueId);
+
+        statusCode = HttpStatusCode.BadGateway;
+        var unreachable = await client.GetActiveQueueAsync("player-1");
+        Assert.Equal(MusicAssistantQueueProbeStatus.Unreachable, unreachable.Status);
+    }
+
+    [Fact]
+    public async Task QueueControlCommands_PostExpectedPayloadsAndValidateInputs()
+    {
+        var capturedBodies = new List<string>();
+        var handler = new StubHttpMessageHandler(async (req, ct) =>
+        {
+            capturedBodies.Add(await req.Content!.ReadAsStringAsync(ct));
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://ma.local:8095/") };
+        var client = CreateClient(http, "http://ma.local:8095", "token");
+
+        Assert.False(await client.PlayQueueIndexAsync("q-1", -1));
+        Assert.True(await client.PlayQueueIndexAsync("q-1", 3));
+        Assert.True(await client.SetQueueRepeatAsync("q-1", MusicAssistantRepeatMode.All));
+        Assert.True(await client.SetQueueRepeatAsync("q-1", MusicAssistantRepeatMode.One));
+        Assert.True(await client.SetQueueRepeatAsync("q-1", MusicAssistantRepeatMode.Off));
+        Assert.True(await client.SetQueueShuffleAsync("q-1", true));
+        Assert.True(await client.SetQueueShuffleAsync("q-1", false));
+
+        Assert.Equal(6, capturedBodies.Count);
+
+        using var playIndexDoc = JsonDocument.Parse(capturedBodies[0]);
+        Assert.Equal("player_queues/play_index", playIndexDoc.RootElement.GetProperty("command").GetString());
+        Assert.Equal("q-1", playIndexDoc.RootElement.GetProperty("args").GetProperty("queue_id").GetString());
+        Assert.Equal(3, playIndexDoc.RootElement.GetProperty("args").GetProperty("index").GetInt32());
+
+        using var repeatAllDoc = JsonDocument.Parse(capturedBodies[1]);
+        Assert.Equal("player_queues/repeat", repeatAllDoc.RootElement.GetProperty("command").GetString());
+        Assert.Equal("all", repeatAllDoc.RootElement.GetProperty("args").GetProperty("repeat_mode").GetString());
+
+        using var repeatOneDoc = JsonDocument.Parse(capturedBodies[2]);
+        Assert.Equal("one", repeatOneDoc.RootElement.GetProperty("args").GetProperty("repeat_mode").GetString());
+
+        using var repeatOffDoc = JsonDocument.Parse(capturedBodies[3]);
+        Assert.Equal("off", repeatOffDoc.RootElement.GetProperty("args").GetProperty("repeat_mode").GetString());
+
+        using var shuffleOnDoc = JsonDocument.Parse(capturedBodies[4]);
+        Assert.Equal("player_queues/shuffle", shuffleOnDoc.RootElement.GetProperty("command").GetString());
+        Assert.True(shuffleOnDoc.RootElement.GetProperty("args").GetProperty("shuffle_enabled").GetBoolean());
+
+        using var shuffleOffDoc = JsonDocument.Parse(capturedBodies[5]);
+        Assert.False(shuffleOffDoc.RootElement.GetProperty("args").GetProperty("shuffle_enabled").GetBoolean());
     }
 
     private sealed class SingleHttpClientFactory(HttpClient client) : IHttpClientFactory

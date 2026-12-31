@@ -1,3 +1,5 @@
+using MusicAssistantAlexaBridge.Models;
+
 namespace MusicAssistantAlexaBridge.DTOs;
 
 public sealed record StatusResponseDto(string Status);
@@ -40,7 +42,7 @@ public sealed record MusicAssistantPlayerStateDto(
     string? ImageUrl);
 
 public sealed record DevicePlaybackSummaryDto(
-    string Status,
+    DevicePlaybackStatus Status,
     DateTime UpdatedAtUtc,
     string? Title,
     string? Artist,

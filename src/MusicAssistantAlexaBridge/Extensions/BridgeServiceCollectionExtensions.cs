@@ -81,6 +81,7 @@ public static class BridgeServiceCollectionExtensions
         services.AddSingleton<IInteractionModelCatalog, FileInteractionModelCatalog>();
         services.AddSingleton<IAlexaSpeechLocalizer, AlexaSpeechLocalizer>();
         services.AddSingleton<IStreamUrlNormalizer, StreamUrlNormalizer>();
+        services.AddSingleton<IDeviceAutoPairer, DeviceAutoPairer>();
         services.AddHostedService<StateStoreInitializer>();
         services.AddTransient<IAlexaSignatureVerifier, AlexaSignatureVerifier>();
         services.AddTransient<IAlexaHandler, AlexaHandler>();

@@ -170,6 +170,51 @@ public sealed class MusicAssistantEndpointsTests
         Assert.Equal("Living Track", playbackStore.GetDevicePlayback("echo-living")?.Stream.Title);
     }
 
+    [Fact]
+    public async Task PushUrl_RecordsAutoPairCandidateOnlyWhenPayloadIncludesPlayerId()
+    {
+        var clock = new ManualTimeProvider(FixedNow);
+        var deviceStore = new InMemoryDeviceStore(clock);
+        var playbackStore = new InMemoryPlaybackStateStore(clock);
+        var options = Options.Create(new BridgeOptions
+        {
+            MusicAssistant = new() { StreamHostname = "flow.example.com" }
+        });
+        var assigned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        await MusicAssistantEndpoints.PushUrl(
+            new StreamPayloadDto(
+                StreamUrl: "http://192.168.1.10:8097/flow/kitchen.mp3",
+                Title: "Track 1",
+                PlayerId: "player-kitchen"),
+            deviceStore,
+            playbackStore,
+            new StreamUrlNormalizer(options),
+            clock,
+            NullLoggerFactory.Instance,
+            CancellationToken.None);
+
+        Assert.Equal("player-kitchen", playbackStore.TryGetUnambiguousRecentPushPlayerId(assigned));
+
+        clock.Advance(TimeSpan.FromSeconds(10));
+        await MusicAssistantEndpoints.PushUrl(
+            new StreamPayloadDto(
+                StreamUrl: "http://192.168.1.10:8097/flow/kitchen.mp3",
+                Title: "Track 2",
+                PlayerId: null),
+            deviceStore,
+            playbackStore,
+            new StreamUrlNormalizer(options),
+            clock,
+            NullLoggerFactory.Instance,
+            CancellationToken.None);
+
+        Assert.Equal("player-kitchen", playbackStore.TryGetUnambiguousRecentPushPlayerId(assigned));
+
+        clock.Advance(TimeSpan.FromSeconds(3));
+        Assert.Null(playbackStore.TryGetUnambiguousRecentPushPlayerId(assigned));
+    }
+
     private static InMemoryDeviceStore CreateDeviceStore() => new(new FixedTimeProvider(FixedNow));
 
     private static Task<Results<Ok<PushUrlResponseDto>, ProblemHttpResult>> PushUrlAsync(
