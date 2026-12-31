@@ -12,5 +12,9 @@ public interface IPlaybackStateStore
     void UpdateDevicePlayback(string? deviceId, string status, string? token = null, long? offsetInMilliseconds = null);
     void UpdatePlaybackOffset(string? token, long offsetInMilliseconds);
     void UpdateDevicePlaybackForPlayer(StreamPayloadDto stream, IReadOnlyList<DeviceMappingDto> devices);
+    void MarkPlayerCommandSent(string? deviceId, string command);
+    bool TryConsumePlayerCommandEcho(string? deviceId, string command);
+    long NextPlayerActionTicket(string? playerId);
+    bool IsCurrentPlayerActionTicket(string? playerId, long ticket);
     void RemoveDevicePlayback(string? deviceId);
 }

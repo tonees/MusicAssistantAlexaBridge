@@ -11,7 +11,8 @@ internal sealed record JsonDeviceEntry(
     string DeviceId,
     string FriendlyName,
     string PlayerId,
-    DateTime LastSeenUtc);
+    DateTime LastSeenUtc,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Locale = null);
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(List<JsonDeviceEntry>))]
@@ -75,15 +76,19 @@ public sealed class JsonDeviceStore : IDeviceStore, IDeviceStoreLifecycle, IDisp
     public Task<bool> CheckHealthAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(_initialized && Directory.Exists(_dataDirectory));
 
-    public async Task TouchDeviceAsync(string? deviceId, CancellationToken cancellationToken = default)
+    public async Task TouchDeviceAsync(
+        string? deviceId,
+        string? locale = null,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(deviceId)) return;
 
+        var normalizedLocale = NormalizeLocale(locale);
         var now = UtcNow();
         lock (_memoryLock)
         {
             if (_devices.TryGetValue(deviceId, out var existing) &&
-                now - existing.LastSeenUtc < TouchPersistInterval)
+                !ShouldPersistTouch(existing, normalizedLocale, now))
                 return;
         }
 
@@ -96,14 +101,18 @@ public sealed class JsonDeviceStore : IDeviceStore, IDeviceStoreLifecycle, IDisp
             {
                 if (_devices.TryGetValue(deviceId, out var existing))
                 {
-                    if (now - existing.LastSeenUtc < TouchPersistInterval)
+                    if (!ShouldPersistTouch(existing, normalizedLocale, now))
                         return;
 
-                    _devices[deviceId] = existing with { LastSeenUtc = now };
+                    _devices[deviceId] = existing with
+                    {
+                        LastSeenUtc = now,
+                        Locale = normalizedLocale ?? existing.Locale
+                    };
                 }
                 else
                 {
-                    _devices[deviceId] = new JsonDeviceEntry(deviceId, "New Echo", "", now);
+                    _devices[deviceId] = new JsonDeviceEntry(deviceId, "New Echo", "", now, normalizedLocale);
                 }
 
                 snapshot = SnapshotDevicesLocked();
@@ -134,10 +143,14 @@ public sealed class JsonDeviceStore : IDeviceStore, IDeviceStoreLifecycle, IDisp
             List<JsonDeviceEntry> snapshot;
             lock (_memoryLock)
             {
-                var lastSeen = _devices.TryGetValue(trimmedId, out var existing)
-                    ? existing.LastSeenUtc
-                    : UtcNow();
-                _devices[trimmedId] = new JsonDeviceEntry(trimmedId, trimmedName, trimmedPlayer, lastSeen);
+                var hasExisting = _devices.TryGetValue(trimmedId, out var existing);
+                var lastSeen = hasExisting ? existing!.LastSeenUtc : UtcNow();
+                _devices[trimmedId] = new JsonDeviceEntry(
+                    trimmedId,
+                    trimmedName,
+                    trimmedPlayer,
+                    lastSeen,
+                    existing?.Locale);
                 snapshot = SnapshotDevicesLocked();
             }
 
@@ -207,7 +220,17 @@ public sealed class JsonDeviceStore : IDeviceStore, IDeviceStoreLifecycle, IDisp
     public void Dispose() => _fileLock.Dispose();
 
     private static DeviceMappingDto ToDto(JsonDeviceEntry entry) =>
-        new(entry.DeviceId, entry.FriendlyName, entry.PlayerId, entry.LastSeenUtc);
+        new(entry.DeviceId, entry.FriendlyName, entry.PlayerId, entry.LastSeenUtc, entry.Locale);
+
+    private static string? NormalizeLocale(string? locale) =>
+        string.IsNullOrWhiteSpace(locale) ? null : locale.Trim();
+
+    private static bool ShouldPersistTouch(JsonDeviceEntry existing, string? normalizedLocale, DateTime now)
+    {
+        var localeChanged = normalizedLocale is not null &&
+            !string.Equals(existing.Locale, normalizedLocale, StringComparison.OrdinalIgnoreCase);
+        return localeChanged || now - existing.LastSeenUtc >= TouchPersistInterval;
+    }
 
     private DateTime UtcNow() => _timeProvider.GetUtcNow().UtcDateTime;
 

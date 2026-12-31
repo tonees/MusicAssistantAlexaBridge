@@ -28,11 +28,28 @@ public sealed class AlexaEndpointsTests
     }
 
     [Fact]
-    public void GetIntents_ReturnsInvocationNameAndBuiltInIntents()
+    public async Task GetIntents_DefaultsToEnglish_AndAutoResolvesLastDeviceLocale()
     {
-        var ok = AlexaEndpoints.GetIntents();
-        Assert.Equal("music assistant", ok.Value?.InvocationName);
-        Assert.Equal(5, ok.Value?.Intents.Count);
+        var deviceStore = new InMemoryDeviceStore();
+        var localizer = new AlexaSpeechLocalizer();
+
+        var defaultOk = await AlexaEndpoints.GetIntents(null, deviceStore, localizer, CancellationToken.None);
+        Assert.Equal("en-US", defaultOk.Value?.Locale);
+        Assert.Equal("", defaultOk.Value?.InvocationName);
+        Assert.Equal(6, defaultOk.Value?.Intents.Count);
+        Assert.Contains(defaultOk.Value!.Intents, i => i.Intent == "AMAZON.PauseIntent" && i.Utterances.Contains("pause"));
+
+        await deviceStore.TouchDeviceAsync("echo-it", "it-IT");
+        var italianOk = await AlexaEndpoints.GetIntents(null, deviceStore, localizer, CancellationToken.None);
+        Assert.Equal("it-IT", italianOk.Value?.Locale);
+        Assert.Equal("", italianOk.Value?.InvocationName);
+        Assert.Contains(italianOk.Value!.Intents, i => i.Intent == "AMAZON.PauseIntent" && i.Utterances[0] == "metti in pausa");
+        Assert.Contains(italianOk.Value!.Intents, i => i.Intent == "AMAZON.ResumeIntent" && i.Utterances[0] == "riprendi");
+
+        var explicitDutch = await AlexaEndpoints.GetIntents("nl-NL", deviceStore, localizer, CancellationToken.None);
+        Assert.Equal("nl-NL", explicitDutch.Value?.Locale);
+        Assert.Equal("", explicitDutch.Value?.InvocationName);
+        Assert.Contains(explicitDutch.Value!.Intents, i => i.Intent == "AMAZON.PauseIntent" && i.Utterances[0] == "pauze");
     }
 
     [Fact]

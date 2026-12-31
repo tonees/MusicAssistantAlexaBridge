@@ -12,6 +12,7 @@ public sealed record AlexaIntentDefinitionDto(
     IReadOnlyList<string> Utterances);
 
 public sealed record AlexaIntentsResponseDto(
+    string Locale,
     string InvocationName,
     IReadOnlyList<AlexaIntentDefinitionDto> Intents);
 

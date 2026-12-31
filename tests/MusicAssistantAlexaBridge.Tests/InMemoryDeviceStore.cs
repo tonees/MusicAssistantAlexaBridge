@@ -9,17 +9,21 @@ internal sealed class InMemoryDeviceStore(TimeProvider? timeProvider = null) : I
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly Dictionary<string, DeviceMappingDto> _devices = new(StringComparer.Ordinal);
 
-    public Task TouchDeviceAsync(string? deviceId, CancellationToken cancellationToken = default)
+    public Task TouchDeviceAsync(
+        string? deviceId,
+        string? locale = null,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(deviceId))
             return Task.CompletedTask;
 
+        var normalizedLocale = string.IsNullOrWhiteSpace(locale) ? null : locale.Trim();
         lock (_lock)
         {
             var now = _timeProvider.GetUtcNow().UtcDateTime;
             _devices[deviceId] = _devices.TryGetValue(deviceId, out var existing)
-                ? existing with { LastSeenUtc = now }
-                : new DeviceMappingDto(deviceId, "New Echo", "", now);
+                ? existing with { LastSeenUtc = now, Locale = normalizedLocale ?? existing.Locale }
+                : new DeviceMappingDto(deviceId, "New Echo", "", now, normalizedLocale);
         }
 
         return Task.CompletedTask;
@@ -37,10 +41,16 @@ internal sealed class InMemoryDeviceStore(TimeProvider? timeProvider = null) : I
         var trimmedId = deviceId.Trim();
         lock (_lock)
         {
-            var lastSeen = _devices.TryGetValue(trimmedId, out var existing)
-                ? existing.LastSeenUtc
+            var hasExisting = _devices.TryGetValue(trimmedId, out var existing);
+            var lastSeen = hasExisting
+                ? existing!.LastSeenUtc
                 : _timeProvider.GetUtcNow().UtcDateTime;
-            _devices[trimmedId] = new DeviceMappingDto(trimmedId, friendlyName.Trim(), playerId.Trim(), lastSeen);
+            _devices[trimmedId] = new DeviceMappingDto(
+                trimmedId,
+                friendlyName.Trim(),
+                playerId.Trim(),
+                lastSeen,
+                existing?.Locale);
         }
 
         return Task.CompletedTask;

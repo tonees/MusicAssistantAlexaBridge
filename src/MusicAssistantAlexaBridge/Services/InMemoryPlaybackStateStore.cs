@@ -5,10 +5,13 @@ namespace MusicAssistantAlexaBridge.Services;
 
 public sealed class InMemoryPlaybackStateStore(TimeProvider? timeProvider = null) : IPlaybackStateStore
 {
+    private static readonly TimeSpan CommandEchoWindow = TimeSpan.FromSeconds(8);
     private readonly Lock _lock = new();
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly Dictionary<string, DevicePlaybackDto> _devicePlaybacks = new(StringComparer.Ordinal);
     private readonly Dictionary<string, StreamPayloadDto> _playerStreams = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTime> _pendingCommandEchoes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> _playerActionTickets = new(StringComparer.OrdinalIgnoreCase);
 
     public StreamPayloadDto? LatestStream
     {
@@ -102,11 +105,71 @@ public sealed class InMemoryPlaybackStateStore(TimeProvider? timeProvider = null
             ApplyPlayerStreamUnsafe(stream, playerId, devices);
     }
 
+    public void MarkPlayerCommandSent(string? deviceId, string command)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId) || string.IsNullOrWhiteSpace(command))
+            return;
+
+        var key = BuildEchoKey(deviceId, command);
+        lock (_lock)
+        {
+            PruneExpiredEchoesUnsafe();
+            _pendingCommandEchoes[key] = UtcNow() + CommandEchoWindow;
+        }
+    }
+
+    public bool TryConsumePlayerCommandEcho(string? deviceId, string command)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId) || string.IsNullOrWhiteSpace(command))
+            return false;
+
+        var key = BuildEchoKey(deviceId, command);
+        lock (_lock)
+        {
+            if (!_pendingCommandEchoes.Remove(key, out var expiresAtUtc))
+                return false;
+
+            return expiresAtUtc >= UtcNow();
+        }
+    }
+
+    public long NextPlayerActionTicket(string? playerId)
+    {
+        if (string.IsNullOrWhiteSpace(playerId))
+            return 0;
+
+        var key = playerId.Trim();
+        lock (_lock)
+        {
+            var next = _playerActionTickets.GetValueOrDefault(key) + 1;
+            _playerActionTickets[key] = next;
+            return next;
+        }
+    }
+
+    public bool IsCurrentPlayerActionTicket(string? playerId, long ticket)
+    {
+        if (string.IsNullOrWhiteSpace(playerId) || ticket <= 0)
+            return false;
+
+        lock (_lock)
+            return _playerActionTickets.TryGetValue(playerId.Trim(), out var current) && current == ticket;
+    }
+
     public void RemoveDevicePlayback(string? deviceId)
     {
         if (string.IsNullOrWhiteSpace(deviceId)) return;
+        var trimmed = deviceId.Trim();
+        var prefix = $"{trimmed}\n";
         lock (_lock)
-            _devicePlaybacks.Remove(deviceId.Trim());
+        {
+            _devicePlaybacks.Remove(trimmed);
+            foreach (var key in _pendingCommandEchoes.Keys.ToList())
+            {
+                if (key.StartsWith(prefix, StringComparison.Ordinal))
+                    _pendingCommandEchoes.Remove(key);
+            }
+        }
     }
 
     private string? FindTrackedPlayerIdUnsafe(string streamUrl)
@@ -173,6 +236,21 @@ public sealed class InMemoryPlaybackStateStore(TimeProvider? timeProvider = null
         !string.IsNullOrWhiteSpace(existingStream.Token)
             ? incomingStream with { Token = existingStream.Token }
             : incomingStream;
+
+    private static string BuildEchoKey(string deviceId, string command) =>
+        $"{deviceId.Trim()}\n{command.Trim().ToLowerInvariant()}";
+
+    private void PruneExpiredEchoesUnsafe()
+    {
+        if (_pendingCommandEchoes.Count == 0) return;
+
+        var now = UtcNow();
+        foreach (var (key, expiresAtUtc) in _pendingCommandEchoes.ToList())
+        {
+            if (expiresAtUtc < now)
+                _pendingCommandEchoes.Remove(key);
+        }
+    }
 
     private DateTime UtcNow() => _timeProvider.GetUtcNow().UtcDateTime;
 }
