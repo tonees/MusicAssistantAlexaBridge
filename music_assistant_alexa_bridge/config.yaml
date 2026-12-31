@@ -1,6 +1,6 @@
 ---
 name: Music Assistant Alexa Bridge
-version: "1.0.1"
+version: "1.0.2"
 slug: music_assistant_alexa_bridge
 description: Bridge between Music Assistant and a custom Amazon Alexa AudioPlayer skill.
 url: https://github.com/tonees/MusicAssistantAlexaBridge

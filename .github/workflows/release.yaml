@@ -139,6 +139,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v6
@@ -175,6 +177,14 @@ jobs:
             found && /^## / { exit }
             found { print }
           ' music_assistant_alexa_bridge/CHANGELOG.md | sed '/./,$!d' > /tmp/release_notes.md
+          PREV_TAG=$(git tag --list 'v*' --sort=-version:refname | grep -Fxv "${GITHUB_REF_NAME}" | head -n 1 || true)
+          if [ -n "${PREV_TAG}" ] && grep -q '[^[:space:]]' /tmp/release_notes.md; then
+            printf '\n**Full Changelog**: %s/%s/compare/%s...%s\n' \
+              "${{ github.server_url }}" \
+              "${{ github.repository }}" \
+              "${PREV_TAG}" \
+              "${GITHUB_REF_NAME}" >> /tmp/release_notes.md
+          fi
 
       - name: Create GitHub Release
         env:

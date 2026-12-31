@@ -17,9 +17,12 @@ public sealed class AlexaHandler(
     IInvocationLogStore logStore,
     IMusicAssistantClient maClient,
     IAlexaSignatureVerifier verifier,
-    IAlexaSpeechLocalizer speechLocalizer) : IAlexaHandler
+    IAlexaSpeechLocalizer speechLocalizer,
+    TimeProvider? timeProvider = null) : IAlexaHandler
 {
     private const int MaxRequestBodyBytes = 256 * 1024;
+    private static readonly TimeSpan DeferredResumeDelay = TimeSpan.FromMilliseconds(150);
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     public async Task<IResult> HandleAsync(
         HttpRequest req,
@@ -61,7 +64,7 @@ public sealed class AlexaHandler(
             return Results.Problem("Alexa request type is missing.", statusCode: StatusCodes.Status400BadRequest);
 
         var reqType = requestBody.Type;
-        await deviceStore.TouchDeviceAsync(deviceId, cancellationToken);
+        await deviceStore.TouchDeviceAsync(deviceId, requestBody.Locale, cancellationToken);
         var mappedPlayerId = (await deviceStore.GetDeviceAsync(deviceId, cancellationToken))?.PlayerId;
 
         return await DispatchRequestAsync(requestBody, reqType, deviceId, mappedPlayerId, cancellationToken);
@@ -216,8 +219,9 @@ public sealed class AlexaHandler(
         CancellationToken cancellationToken)
     {
         var isPause = intentName == "AMAZON.PauseIntent";
-        if (!string.IsNullOrWhiteSpace(playerId))
-            await maClient.SendPlayerCommandAsync(playerId, isPause ? "pause" : "stop", cancellationToken);
+        var command = isPause ? "pause" : "stop";
+        playbackStore.NextPlayerActionTicket(playerId);
+        await SyncCommandToMusicAssistantAsync(deviceId, playerId, command, "halt", cancellationToken);
 
         playbackStore.UpdateDevicePlayback(deviceId, isPause ? "Paused" : "Stopped");
         logStore.AddLog(reqType, intentName, deviceId, "AudioPlayer.Stop");
@@ -254,10 +258,50 @@ public sealed class AlexaHandler(
         AlexaSpeechStrings speech,
         CancellationToken cancellationToken)
     {
-        if (!string.IsNullOrWhiteSpace(playerId))
-            await maClient.SendPlayerCommandAsync(playerId, "play", cancellationToken);
+        if (!string.IsNullOrWhiteSpace(playerId) && maClient.IsConfigured)
+        {
+            var queue = await maClient.GetActiveQueueAsync(playerId, cancellationToken);
+            if (queue.IsReachable)
+            {
+                if (!queue.HasItems || string.IsNullOrWhiteSpace(queue.QueueId))
+                {
+                    logStore.AddLog(reqType, intentName, deviceId, "No active queue");
+                    return SpeechResponse(speech.NoActiveStream, endSession: true);
+                }
+
+                var ticket = playbackStore.NextPlayerActionTicket(playerId);
+                _ = RunDeferredQueueResumeAsync(playerId, queue.QueueId, ticket);
+                logStore.AddLog(reqType, intentName, deviceId, "MA queue resume");
+                return AlexaResponse(new AlexaSkillResponseDto("1.0", new AlexaResponseBodyDto(ShouldEndSession: true)));
+            }
+        }
 
         return PlayLatestResponse(reqType, intentName, deviceId, playerId, speech, resume: true);
+    }
+
+    private async Task RunDeferredQueueResumeAsync(string playerId, string queueId, long ticket)
+    {
+        await Task.Delay(DeferredResumeDelay, _timeProvider);
+        if (!playbackStore.IsCurrentPlayerActionTicket(playerId, ticket))
+            return;
+
+        await maClient.ResumeQueueAsync(queueId);
+    }
+
+    private async Task SyncCommandToMusicAssistantAsync(
+        string? deviceId,
+        string? playerId,
+        string command,
+        string echoKey,
+        CancellationToken cancellationToken)
+    {
+        if (playbackStore.TryConsumePlayerCommandEcho(deviceId, echoKey) ||
+            string.IsNullOrWhiteSpace(playerId))
+            return;
+
+        playbackStore.MarkPlayerCommandSent(deviceId, echoKey);
+        if (!await maClient.SendPlayerCommandAsync(playerId, command, cancellationToken))
+            playbackStore.TryConsumePlayerCommandEcho(deviceId, echoKey);
     }
 
     private JsonHttpResult<AlexaSkillResponseDto> HandleHelpIntent(
@@ -295,12 +339,19 @@ public sealed class AlexaHandler(
             return SpeechResponse(speech.NoActiveStream, endSession: true);
         }
 
+        if (!resume)
+            playbackStore.NextPlayerActionTicket(mappedPlayerId ?? current.PlayerId);
+
         logStore.AddLog(reqType, intentName, deviceId, $"Play: {current.Title ?? "Music Assistant track"}");
         var token = current.Token ?? Guid.NewGuid().ToString("N");
         var deviceStream = current with { Token = token };
         playbackStore.TrackDevicePlayback(deviceId, deviceStream, "Starting");
 
-        var offset = resume && current.OffsetInMilliseconds >= 0 ? current.OffsetInMilliseconds : 0;
+        var offset = resume &&
+            current.OffsetInMilliseconds >= 0 &&
+            !IsOneShotMusicAssistantStream(current.StreamUrl)
+                ? current.OffsetInMilliseconds
+                : 0;
         var art = string.IsNullOrWhiteSpace(current.ImageUrl)
             ? null
             : new AlexaImageSourcesDto([new AlexaImageSourceDto(current.ImageUrl)]);
@@ -347,6 +398,19 @@ public sealed class AlexaHandler(
             return latest;
 
         return playerStream;
+    }
+
+    private static bool IsOneShotMusicAssistantStream(string? streamUrl)
+    {
+        if (!Uri.TryCreate(streamUrl, UriKind.Absolute, out var uri))
+            return false;
+
+        var path = uri.AbsolutePath;
+        return path.StartsWith("/flow/", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/single/", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/source/", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/pluginsource/", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/announcement/", StringComparison.OrdinalIgnoreCase);
     }
 
     private static JsonHttpResult<AlexaSkillResponseDto> StopResponse() => AlexaResponse(new AlexaSkillResponseDto(

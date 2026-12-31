@@ -49,17 +49,23 @@ public static class AlexaEndpoints
             ? TypedResults.Problem("No stream", statusCode: StatusCodes.Status404NotFound)
             : TypedResults.Ok(playbackStore.LatestStream);
 
-    public static Ok<AlexaIntentsResponseDto> GetIntents() =>
-        TypedResults.Ok(new AlexaIntentsResponseDto(
-            InvocationName: "music assistant",
-            Intents:
-            [
-                new("AMAZON.StopIntent", ["stop"]),
-                new("AMAZON.PauseIntent", ["pause"]),
-                new("AMAZON.ResumeIntent", ["resume"]),
-                new("AMAZON.NextIntent", ["next"]),
-                new("AMAZON.PreviousIntent", ["previous"])
-            ]));
+    public static async Task<Ok<AlexaIntentsResponseDto>> GetIntents(
+        string? locale,
+        IDeviceStore deviceStore,
+        IAlexaSpeechLocalizer speechLocalizer,
+        CancellationToken cancellationToken)
+    {
+        var effectiveLocale = locale;
+        if (string.IsNullOrWhiteSpace(effectiveLocale))
+        {
+            var devices = await deviceStore.GetAllDevicesAsync(cancellationToken);
+            effectiveLocale = devices
+                .Select(device => device.Locale)
+                .FirstOrDefault(candidate => !string.IsNullOrWhiteSpace(candidate));
+        }
+
+        return TypedResults.Ok(speechLocalizer.GetBuiltInIntentUtterances(effectiveLocale));
+    }
 
     public static async Task<Results<Ok<StatusResponseDto>, ProblemHttpResult>> PostIntent(
         [FromBody] AlexaIntentCommandDto payload,

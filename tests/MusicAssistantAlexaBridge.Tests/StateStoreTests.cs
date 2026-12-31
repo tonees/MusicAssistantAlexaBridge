@@ -137,6 +137,44 @@ public sealed class StateStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task LegacyDevicesJsonWithoutLocale_LoadsCleanlyAndPersistsDiscoveredLocale()
+    {
+        Directory.CreateDirectory(_dataDirectory);
+        var legacyJson = """
+            [
+              {
+                "DeviceId": "echo-legacy",
+                "FriendlyName": "Living Room Echo",
+                "PlayerId": "player-living",
+                "LastSeenUtc": "2026-12-25T10:00:00Z"
+              }
+            ]
+            """;
+        await File.WriteAllTextAsync(Path.Combine(_dataDirectory, "devices.json"), legacyJson);
+
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 25, 10, 0, 10, TimeSpan.Zero));
+        using (var store = CreateDeviceStore(clock))
+        {
+            await store.InitializeAsync();
+            var legacy = await store.GetDeviceAsync("echo-legacy");
+            Assert.NotNull(legacy);
+            Assert.Null(legacy.Locale);
+
+            await store.TouchDeviceAsync("echo-legacy", "it-IT");
+            Assert.Equal("it-IT", (await store.GetDeviceAsync("echo-legacy"))?.Locale);
+
+            await store.UpsertDeviceAsync("echo-legacy", "Renamed Echo", "player-living");
+            Assert.Equal("it-IT", (await store.GetDeviceAsync("echo-legacy"))?.Locale);
+        }
+
+        using var reloaded = CreateDeviceStore(clock);
+        await reloaded.InitializeAsync();
+        var persisted = await reloaded.GetDeviceAsync("echo-legacy");
+        Assert.Equal("Renamed Echo", persisted?.FriendlyName);
+        Assert.Equal("it-IT", persisted?.Locale);
+    }
+
+    [Fact]
     public async Task HealthCheckSucceedsOnlyAfterInitialization()
     {
         using var store = CreateDeviceStore();

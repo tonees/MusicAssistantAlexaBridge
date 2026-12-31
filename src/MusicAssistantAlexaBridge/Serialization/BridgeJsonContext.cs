@@ -15,6 +15,13 @@ internal sealed record MusicAssistantCommandRequestDto(
 internal sealed record MusicAssistantCommandArgsDto(
     [property: JsonPropertyName("player_id")] string PlayerId);
 
+internal sealed record MusicAssistantQueueCommandRequestDto(
+    string Command,
+    MusicAssistantQueueCommandArgsDto Args);
+
+internal sealed record MusicAssistantQueueCommandArgsDto(
+    [property: JsonPropertyName("queue_id")] string QueueId);
+
 internal sealed record HomeAssistantServiceRequestDto(
     [property: JsonPropertyName("entity_id")] string EntityId,
     [property: JsonPropertyName("volume_level"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -37,6 +44,7 @@ internal sealed record HomeAssistantServiceRequestDto(
 [JsonSerializable(typeof(HttpValidationProblemDetails))]
 [JsonSerializable(typeof(MusicAssistantSimpleCommandRequestDto))]
 [JsonSerializable(typeof(MusicAssistantCommandRequestDto))]
+[JsonSerializable(typeof(MusicAssistantQueueCommandRequestDto))]
 [JsonSerializable(typeof(HomeAssistantServiceRequestDto))]
 internal sealed partial class BridgeJsonContext : JsonSerializerContext;
 

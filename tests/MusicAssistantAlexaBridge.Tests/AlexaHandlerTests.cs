@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -301,6 +302,184 @@ public sealed class AlexaHandlerTests
     }
 
     [Fact]
+    public async Task PauseStopAndResumeIntents_SuppressSingleEchoedCommandWithinWindow()
+    {
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 30, 18, 0, 0, TimeSpan.Zero));
+        var maCommands = new List<string>();
+        using var harness = await HandlerHarness.CreateAsync(
+            maApiUrl: "http://ma.local:8095",
+            maHandler: new StubHttpMessageHandler(async (req, ct) =>
+            {
+                var payload = await req.Content!.ReadAsStringAsync(ct);
+                using var json = JsonDocument.Parse(payload);
+                maCommands.Add(json.RootElement.GetProperty("command").GetString()!);
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }),
+            timeProvider: clock);
+        await harness.DeviceStore.UpsertDeviceAsync("echo-1", "Kitchen Echo", "player-kitchen");
+
+        using (var firstPause = await harness.InvokeAsync(
+            Request("IntentRequest", intentName: "AMAZON.PauseIntent", deviceId: "echo-1", locale: "it-IT")))
+        {
+            Assert.Equal(StatusCodes.Status200OK, firstPause.StatusCode);
+        }
+
+        Assert.Equal(["players/cmd/pause"], maCommands);
+        Assert.Equal("it-IT", (await harness.DeviceStore.GetDeviceAsync("echo-1"))?.Locale);
+
+        clock.Advance(TimeSpan.FromSeconds(3));
+        using (var echoedStop = await harness.InvokeAsync(
+            Request("IntentRequest", intentName: "AMAZON.StopIntent", deviceId: "echo-1", locale: "it-IT")))
+        {
+            Assert.Equal(StatusCodes.Status200OK, echoedStop.StatusCode);
+        }
+
+        Assert.Equal(["players/cmd/pause"], maCommands);
+
+        using (var genuineSecondPause = await harness.InvokeAsync(
+            Request("IntentRequest", intentName: "AMAZON.PauseIntent", deviceId: "echo-1", locale: "it-IT")))
+        {
+            Assert.Equal(StatusCodes.Status200OK, genuineSecondPause.StatusCode);
+        }
+
+        Assert.Equal(["players/cmd/pause", "players/cmd/pause"], maCommands);
+
+        clock.Advance(TimeSpan.FromSeconds(9));
+        using (var pauseAfterWindow = await harness.InvokeAsync(
+            Request("IntentRequest", intentName: "AMAZON.PauseIntent", deviceId: "echo-1", locale: "it-IT")))
+        {
+            Assert.Equal(StatusCodes.Status200OK, pauseAfterWindow.StatusCode);
+        }
+
+        Assert.Equal(["players/cmd/pause", "players/cmd/pause", "players/cmd/pause"], maCommands);
+    }
+
+    [Fact]
+    public async Task ResumeIntent_ResumesActiveMusicAssistantQueueAfterResponse_AndCancelsWhenSupersededByPause()
+    {
+        var maCommands = new ConcurrentQueue<string>();
+        var resumedQueueId = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumeCalls = 0;
+        using var harness = await HandlerHarness.CreateAsync(
+            maApiUrl: "http://ma.local:8095",
+            maHandler: new StubHttpMessageHandler(async (req, ct) =>
+            {
+                var payload = await req.Content!.ReadAsStringAsync(ct);
+                using var json = JsonDocument.Parse(payload);
+                var command = json.RootElement.GetProperty("command").GetString()!;
+                maCommands.Enqueue(command);
+
+                if (command == "player_queues/get_active_queue")
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            """{"queue_id":"queue-kitchen","items":3}""",
+                            Encoding.UTF8,
+                            "application/json")
+                    };
+                }
+
+                if (command == "player_queues/resume")
+                {
+                    Interlocked.Increment(ref resumeCalls);
+                    var queueId = json.RootElement.GetProperty("args").GetProperty("queue_id").GetString()!;
+                    resumedQueueId.TrySetResult(queueId);
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }));
+
+        await harness.DeviceStore.UpsertDeviceAsync("echo-1", "Kitchen Echo", "player-kitchen");
+
+        using (var firstResume = await harness.InvokeAsync(
+            Request("IntentRequest", intentName: "AMAZON.ResumeIntent", deviceId: "echo-1", locale: "it-IT")))
+        {
+            Assert.Equal(StatusCodes.Status200OK, firstResume.StatusCode);
+            var body = firstResume.Response!.RootElement.GetProperty("response");
+            Assert.True(body.GetProperty("shouldEndSession").GetBoolean());
+            Assert.False(body.TryGetProperty("directives", out _));
+        }
+
+        Assert.Equal(["player_queues/get_active_queue"], maCommands.ToArray());
+        Assert.Contains(harness.LogStore.GetLogs(), log => log.Result == "MA queue resume");
+
+        Assert.Equal("queue-kitchen", await resumedQueueId.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.Equal(1, Volatile.Read(ref resumeCalls));
+
+        using (var secondResume = await harness.InvokeAsync(
+            Request("IntentRequest", intentName: "AMAZON.ResumeIntent", deviceId: "echo-1", locale: "it-IT")))
+        {
+            Assert.Equal(StatusCodes.Status200OK, secondResume.StatusCode);
+        }
+
+        using (var pause = await harness.InvokeAsync(
+            Request("IntentRequest", intentName: "AMAZON.PauseIntent", deviceId: "echo-1", locale: "it-IT")))
+        {
+            Assert.Equal(StatusCodes.Status200OK, pause.StatusCode);
+        }
+
+        await Task.Delay(250);
+        Assert.Equal(1, Volatile.Read(ref resumeCalls));
+        Assert.Contains("players/cmd/pause", maCommands);
+    }
+
+    [Fact]
+    public async Task ResumeIntent_HandlesEmptyQueueSpeech_AndFallsBackToStoredOneShotStreamWithZeroOffsetWhenMaUnreachable()
+    {
+        var returnUnreachable = false;
+        using var harness = await HandlerHarness.CreateAsync(
+            maApiUrl: "http://ma.local:8095",
+            maHandler: new StubHttpMessageHandler(_ =>
+                returnUnreachable
+                    ? new HttpResponseMessage(HttpStatusCode.BadGateway)
+                    : new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            """{"queue_id":"queue-kitchen","items":0}""",
+                            Encoding.UTF8,
+                            "application/json")
+                    }));
+
+        await harness.DeviceStore.UpsertDeviceAsync("echo-1", "Kitchen Echo", "player-kitchen");
+        harness.PlaybackStore.TrackDevicePlayback(
+            "echo-1",
+            new StreamPayloadDto(
+                "https://flow.example.test/flow/old.mp3",
+                Title: "Old Track",
+                PlayerId: "player-kitchen",
+                Token: "tok-old",
+                OffsetInMilliseconds: 15000),
+            "Stopped");
+
+        using (var emptyQueue = await harness.InvokeAsync(
+            Request("IntentRequest", intentName: "AMAZON.ResumeIntent", deviceId: "echo-1", locale: "it-IT")))
+        {
+            Assert.Equal(StatusCodes.Status200OK, emptyQueue.StatusCode);
+            var text = emptyQueue.Response!.RootElement
+                .GetProperty("response")
+                .GetProperty("outputSpeech")
+                .GetProperty("text")
+                .GetString();
+            Assert.Contains("Non c'è alcuno stream", text);
+        }
+
+        returnUnreachable = true;
+        using (var fallbackResume = await harness.InvokeAsync(
+            Request("IntentRequest", intentName: "AMAZON.ResumeIntent", deviceId: "echo-1", locale: "it-IT")))
+        {
+            Assert.Equal(StatusCodes.Status200OK, fallbackResume.StatusCode);
+            var stream = fallbackResume.Response!.RootElement
+                .GetProperty("response")
+                .GetProperty("directives")[0]
+                .GetProperty("audioItem")
+                .GetProperty("stream");
+            Assert.Equal("https://flow.example.test/flow/old.mp3", stream.GetProperty("url").GetString());
+            Assert.Equal(0, stream.GetProperty("offsetInMilliseconds").GetInt64());
+        }
+    }
+
+    [Fact]
     public async Task RequestWithDifferentSkillId_IsUnauthorized()
     {
         using var harness = await HandlerHarness.CreateAsync();
@@ -522,8 +701,13 @@ public sealed class AlexaHandlerTests
             .Configure<JsonOptions>(_ => { })
             .BuildServiceProvider();
 
-        private HandlerHarness(string skillId, string maApiUrl, HttpMessageHandler? maHandler)
+        private HandlerHarness(
+            string skillId,
+            string maApiUrl,
+            HttpMessageHandler? maHandler,
+            TimeProvider? timeProvider)
         {
+            var clock = timeProvider ?? TimeProvider.System;
             _httpClient = maHandler is null ? new HttpClient() : new HttpClient(maHandler);
             if (!string.IsNullOrWhiteSpace(maApiUrl))
                 _httpClient.BaseAddress = new Uri($"{maApiUrl}/");
@@ -546,9 +730,9 @@ public sealed class AlexaHandlerTests
                 }
             };
             var options = Options.Create(config);
-            DeviceStore = new InMemoryDeviceStore(TimeProvider.System);
-            PlaybackStore = new InMemoryPlaybackStateStore(TimeProvider.System);
-            LogStore = new InMemoryInvocationLogStore(TimeProvider.System);
+            DeviceStore = new InMemoryDeviceStore(clock);
+            PlaybackStore = new InMemoryPlaybackStateStore(clock);
+            LogStore = new InMemoryInvocationLogStore(clock);
             PlaybackStore.LatestStream = new StreamPayloadDto(
                 "https://media.example.test/track.mp3",
                 Title: "Test track",
@@ -566,17 +750,19 @@ public sealed class AlexaHandlerTests
                 LogStore,
                 maClient,
                 new AlexaSignatureVerifier(
-                    new AlexaCertificateClient(_httpClient, _cache, TimeProvider.System),
-                    TimeProvider.System,
+                    new AlexaCertificateClient(_httpClient, _cache, clock),
+                    clock,
                     NullLogger<AlexaSignatureVerifier>.Instance),
-                new AlexaSpeechLocalizer());
+                new AlexaSpeechLocalizer(),
+                clock);
         }
 
         public static Task<HandlerHarness> CreateAsync(
             string skillId = SkillId,
             string maApiUrl = "",
-            HttpMessageHandler? maHandler = null) =>
-            Task.FromResult(new HandlerHarness(skillId, maApiUrl, maHandler));
+            HttpMessageHandler? maHandler = null,
+            TimeProvider? timeProvider = null) =>
+            Task.FromResult(new HandlerHarness(skillId, maApiUrl, maHandler, timeProvider));
 
         public InMemoryDeviceStore DeviceStore { get; }
         public InMemoryPlaybackStateStore PlaybackStore { get; }

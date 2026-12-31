@@ -4,4 +4,5 @@ public sealed record DeviceMappingDto(
     string DeviceId,
     string FriendlyName,
     string PlayerId,
-    DateTime LastSeenUtc);
+    DateTime LastSeenUtc,
+    string? Locale = null);

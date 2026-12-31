@@ -2,6 +2,7 @@ using Microsoft.Extensions.Options;
 using MusicAssistantAlexaBridge.Abstractions;
 using MusicAssistantAlexaBridge.Configurations;
 using MusicAssistantAlexaBridge.DTOs;
+using MusicAssistantAlexaBridge.Models;
 
 namespace MusicAssistantAlexaBridge.Clients;
 
@@ -33,6 +34,16 @@ public sealed class CachedMusicAssistantClient(
         string command,
         CancellationToken cancellationToken = default) =>
         CreateClient().SendPlayerCommandAsync(playerId, command, cancellationToken);
+
+    public Task<MusicAssistantQueueProbeResult> GetActiveQueueAsync(
+        string playerId,
+        CancellationToken cancellationToken = default) =>
+        CreateClient().GetActiveQueueAsync(playerId, cancellationToken);
+
+    public Task<bool> ResumeQueueAsync(
+        string queueId,
+        CancellationToken cancellationToken = default) =>
+        CreateClient().ResumeQueueAsync(queueId, cancellationToken);
 
     public async Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default)
     {
