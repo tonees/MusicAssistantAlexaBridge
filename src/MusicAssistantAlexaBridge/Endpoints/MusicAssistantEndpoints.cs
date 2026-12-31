@@ -72,6 +72,9 @@ public static partial class MusicAssistantEndpoints
             OffsetInMilliseconds = 0
         };
         playbackStore.LatestStream = normalized;
+        if (!string.IsNullOrWhiteSpace(payload.PlayerId))
+            playbackStore.RecordPlayerPush(normalized.PlayerId);
+
         if (!string.IsNullOrWhiteSpace(normalized.PlayerId))
         {
             var devices = await deviceStore.GetAllDevicesAsync(cancellationToken);

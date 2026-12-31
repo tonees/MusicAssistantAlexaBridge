@@ -7,6 +7,7 @@ using MusicAssistantAlexaBridge.Clients;
 using MusicAssistantAlexaBridge.Configurations;
 using MusicAssistantAlexaBridge.DTOs;
 using MusicAssistantAlexaBridge.Endpoints;
+using MusicAssistantAlexaBridge.Models;
 using MusicAssistantAlexaBridge.Services;
 using Xunit;
 
@@ -46,7 +47,7 @@ public sealed class ManagementEndpointsTests : IDisposable
         playbackStore.TrackDevicePlayback(
             "echo-1",
             new StreamPayloadDto("https://media.example.test/a.mp3", Title: "Song A", Artist: "Artist A"),
-            "Playing");
+            DevicePlaybackStatus.Playing);
 
         var ok = await DevicesEndpoints.GetDevices(
             deviceStore,
@@ -62,7 +63,7 @@ public sealed class ManagementEndpointsTests : IDisposable
         Assert.Equal("Living Room", device.FriendlyName);
         Assert.Equal("player-1", device.PlayerId);
         Assert.True(device.PlayerVerified);
-        Assert.Equal("Playing", device.Playback?.Status);
+        Assert.Equal(DevicePlaybackStatus.Playing, device.Playback?.Status);
         Assert.Equal("Live Track", device.Playback?.Title);
         Assert.Equal("Live Artist", device.Playback?.Artist);
         Assert.Equal("https://cdn.example.test/live.jpg", device.Playback?.ImageUrl);
@@ -110,7 +111,7 @@ public sealed class ManagementEndpointsTests : IDisposable
         playbackStore.TrackDevicePlayback(
             "echo-1",
             new StreamPayloadDto("https://media.example.test/old-ma.mp3", Title: "Last Bridge Track"),
-            "Stopped");
+            DevicePlaybackStatus.Stopped);
 
         var ok = await DevicesEndpoints.GetDevices(
             deviceStore,
@@ -123,7 +124,7 @@ public sealed class ManagementEndpointsTests : IDisposable
 
         var devices = Assert.IsAssignableFrom<IReadOnlyList<DeviceResponseDto>>(ok.Value);
         var stoppedEcho = Assert.Single(devices, d => d.DeviceId == "echo-1");
-        Assert.Equal("Stopped", stoppedEcho.Playback?.Status);
+        Assert.Equal(DevicePlaybackStatus.Stopped, stoppedEcho.Playback?.Status);
         Assert.Equal("Last Bridge Track", stoppedEcho.Playback?.Title);
 
         var idleEcho = Assert.Single(devices, d => d.DeviceId == "echo-2");

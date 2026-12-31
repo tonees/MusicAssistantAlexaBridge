@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using MusicAssistantAlexaBridge.Abstractions;
 using MusicAssistantAlexaBridge.DTOs;
+using MusicAssistantAlexaBridge.Models;
 
 namespace MusicAssistantAlexaBridge.Endpoints;
 
@@ -76,7 +77,7 @@ public static class DevicesEndpoints
         if (localPlayback is null)
             return null;
 
-        var enrichWithLiveMedia = localPlayback.Status is "Playing" or "Starting" &&
+        var enrichWithLiveMedia = localPlayback.Status is DevicePlaybackStatus.Playing or DevicePlaybackStatus.Starting &&
             maPlayer is not null &&
             (!string.IsNullOrWhiteSpace(maPlayer.Title) ||
              !string.IsNullOrWhiteSpace(maPlayer.Artist) ||

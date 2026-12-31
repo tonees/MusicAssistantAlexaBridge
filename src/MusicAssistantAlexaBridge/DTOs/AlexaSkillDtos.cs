@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace MusicAssistantAlexaBridge.DTOs;
@@ -21,7 +22,12 @@ public sealed record AlexaApplicationDto(
     string? ApplicationId);
 
 public sealed record AlexaDeviceDto(
-    string? DeviceId);
+    string? DeviceId,
+    Dictionary<string, JsonElement>? SupportedInterfaces = null);
+
+public sealed record AlexaErrorDto(
+    string? Type,
+    string? Message);
 
 public sealed record AlexaRequestBodyDto(
     string? Type,
@@ -29,7 +35,8 @@ public sealed record AlexaRequestBodyDto(
     string? Locale,
     string? Token,
     long? OffsetInMilliseconds,
-    AlexaIntentDto? Intent);
+    AlexaIntentDto? Intent,
+    AlexaErrorDto? Error = null);
 
 public sealed record AlexaIntentDto(
     string? Name);
@@ -59,7 +66,8 @@ public sealed record AlexaAudioItemDto(
 public sealed record AlexaAudioStreamDto(
     string Token,
     string Url,
-    long OffsetInMilliseconds);
+    long OffsetInMilliseconds,
+    string? ExpectedPreviousToken = null);
 
 public sealed record AlexaAudioMetadataDto(
     string Title,
