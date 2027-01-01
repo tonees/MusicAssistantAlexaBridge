@@ -1,0 +1,39 @@
+{
+  "speech": {
+    "noActiveStream": "Er is momenteel geen actieve audiostream in Music Assistant.",
+    "cannotControlPlayer": "Ik kan de Music Assistant-speler die aan deze Echo is gekoppeld niet bedienen.",
+    "help": "Je kunt pauze, hervatten, volgende of vorige zeggen om Music Assistant te bedienen.",
+    "fallback": "Ik heb dat verzoek niet begrepen. Vraag om hulp om de beschikbare opdrachten te horen.",
+    "audioNotSupported": "Dit Alexa-apparaat ondersteunt geen audioweergave."
+  },
+  "intents": {
+    "locale": "nl-NL",
+    "invocationName": "",
+    "intents": [
+      {
+        "intent": "AMAZON.StopIntent",
+        "utterances": ["stop", "stoppen"]
+      },
+      {
+        "intent": "AMAZON.PauseIntent",
+        "utterances": ["pauze", "pauzeer"]
+      },
+      {
+        "intent": "AMAZON.ResumeIntent",
+        "utterances": ["hervatten", "doorgaan"]
+      },
+      {
+        "intent": "AMAZON.NextIntent",
+        "utterances": ["volgende", "overslaan"]
+      },
+      {
+        "intent": "AMAZON.PreviousIntent",
+        "utterances": ["vorige", "ga terug"]
+      },
+      {
+        "intent": "AMAZON.CancelIntent",
+        "utterances": ["annuleren", "laat maar"]
+      }
+    ]
+  }
+}

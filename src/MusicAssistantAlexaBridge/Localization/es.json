@@ -1,0 +1,39 @@
+{
+  "speech": {
+    "noActiveStream": "No hay ninguna transmisión de audio activa en Music Assistant.",
+    "cannotControlPlayer": "No puedo controlar el reproductor de Music Assistant vinculado a este Echo.",
+    "help": "Puedes decir pausa, reanudar, siguiente o anterior para controlar Music Assistant.",
+    "fallback": "No entendí esa solicitud. Pide ayuda para escuchar los comandos disponibles.",
+    "audioNotSupported": "Este dispositivo Alexa no admite la reproducción de audio."
+  },
+  "intents": {
+    "locale": "es-ES",
+    "invocationName": "",
+    "intents": [
+      {
+        "intent": "AMAZON.StopIntent",
+        "utterances": ["detener", "para"]
+      },
+      {
+        "intent": "AMAZON.PauseIntent",
+        "utterances": ["pausa", "pausar"]
+      },
+      {
+        "intent": "AMAZON.ResumeIntent",
+        "utterances": ["reanudar", "continuar"]
+      },
+      {
+        "intent": "AMAZON.NextIntent",
+        "utterances": ["siguiente", "saltar"]
+      },
+      {
+        "intent": "AMAZON.PreviousIntent",
+        "utterances": ["anterior", "volver atrás"]
+      },
+      {
+        "intent": "AMAZON.CancelIntent",
+        "utterances": ["cancelar", "olvídalo"]
+      }
+    ]
+  }
+}
