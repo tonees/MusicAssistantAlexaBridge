@@ -50,11 +50,13 @@ public static partial class MusicAssistantEndpoints
         }
 
         var imageUrl = payload.ImageUrl;
+        string? localImageUrl = null;
         var invalidImageUrl = !urlNormalizer.IsValidImageUrl(imageUrl);
         if (invalidImageUrl)
         {
             var logger = loggerFactory.CreateLogger("MusicAssistantEndpoints");
             LogInvalidImageUrl(logger);
+            localImageUrl = urlNormalizer.ExtractMusicAssistantArtworkPath(imageUrl);
             imageUrl = null;
         }
 
@@ -66,6 +68,7 @@ public static partial class MusicAssistantEndpoints
         {
             StreamUrl = streamUrl,
             ImageUrl = imageUrl,
+            LocalImageUrl = localImageUrl,
             PlayerId = resolvedPlayerId,
             UpdatedAtUtc = timeProvider.GetUtcNow().UtcDateTime,
             Token = Guid.NewGuid().ToString("N"),

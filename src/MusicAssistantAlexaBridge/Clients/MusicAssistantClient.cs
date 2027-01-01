@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -16,6 +18,19 @@ public sealed partial class MusicAssistantClient(
     IOptions<BridgeOptions> cfg,
     ILogger<MusicAssistantClient> logger) : IMusicAssistantClient
 {
+    private const int MaxArtworkBytes = 5 * 1024 * 1024;
+    private const int ArtworkReadBufferSize = 16 * 1024;
+
+    private static readonly FrozenSet<string> AllowedArtworkContentTypes =
+        new[]
+        {
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/gif",
+            "image/avif"
+        }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
     public bool IsConfigured => !string.IsNullOrWhiteSpace(cfg.Value.MusicAssistant.ApiUrl);
 
     public Task<bool> SendPlayerCommandAsync(
@@ -258,6 +273,66 @@ public sealed partial class MusicAssistantClient(
         }
     }
 
+    public async Task<ArtworkFetchResult> GetArtworkAsync(
+        Uri artworkUri,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsConfigured)
+            return new(ArtworkFetchStatus.NotConfigured);
+
+        using var req = new HttpRequestMessage(HttpMethod.Get, artworkUri);
+        if (!string.IsNullOrEmpty(cfg.Value.MusicAssistant.Token))
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.Value.MusicAssistant.Token);
+
+        try
+        {
+            using var res = await httpClient.SendAsync(
+                req,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+
+            if (res.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+                return new(ArtworkFetchStatus.NotFound);
+
+            if (!res.IsSuccessStatusCode)
+                return new(ArtworkFetchStatus.UpstreamError);
+
+            var mediaType = res.Content.Headers.ContentType?.MediaType;
+            if (string.IsNullOrWhiteSpace(mediaType) || !AllowedArtworkContentTypes.Contains(mediaType))
+                return new(ArtworkFetchStatus.UpstreamError);
+
+            if (res.Content.Headers.ContentLength > MaxArtworkBytes)
+                return new(ArtworkFetchStatus.UpstreamError);
+
+            await using var stream = await res.Content.ReadAsStreamAsync(cancellationToken);
+            using var buffer = new MemoryStream();
+            var chunk = new byte[ArtworkReadBufferSize];
+            int bytesRead;
+            while ((bytesRead = await stream.ReadAsync(chunk, cancellationToken)) > 0)
+            {
+                if (buffer.Length + bytesRead > MaxArtworkBytes)
+                    return new(ArtworkFetchStatus.UpstreamError);
+
+                buffer.Write(chunk, 0, bytesRead);
+            }
+
+            if (buffer.Length == 0)
+                return new(ArtworkFetchStatus.NotFound);
+
+            return new(ArtworkFetchStatus.Ok, buffer.ToArray(), mediaType);
+        }
+        catch (HttpRequestException ex)
+        {
+            LogArtworkFetchFailed(logger, ex);
+            return new(ArtworkFetchStatus.UpstreamError);
+        }
+        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogArtworkFetchTimedOut(logger, ex);
+            return new(ArtworkFetchStatus.UpstreamError);
+        }
+    }
+
     private HttpRequestMessage CreateApiRequest<T>(T body, JsonTypeInfo<T> typeInfo)
     {
         var req = new HttpRequestMessage(HttpMethod.Post, "api");
@@ -349,4 +424,10 @@ public sealed partial class MusicAssistantClient(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Timed out while fetching players from Music Assistant.")]
     private static partial void LogListPlayersTimedOut(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to fetch artwork from Music Assistant.")]
+    private static partial void LogArtworkFetchFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Timed out while fetching artwork from Music Assistant.")]
+    private static partial void LogArtworkFetchTimedOut(ILogger logger, Exception exception);
 }

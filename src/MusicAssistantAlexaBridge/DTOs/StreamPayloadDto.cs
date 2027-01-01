@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace MusicAssistantAlexaBridge.DTOs;
 
@@ -11,4 +12,5 @@ public sealed record StreamPayloadDto(
     [StringLength(256)] string? PlayerId = null,
     DateTime? UpdatedAtUtc = null,
     string? Token = null,
-    long OffsetInMilliseconds = 0);
+    long OffsetInMilliseconds = 0,
+    [property: JsonIgnore] string? LocalImageUrl = null);

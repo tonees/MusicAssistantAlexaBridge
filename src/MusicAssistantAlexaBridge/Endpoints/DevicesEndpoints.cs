@@ -83,12 +83,11 @@ public static class DevicesEndpoints
              !string.IsNullOrWhiteSpace(maPlayer.Artist) ||
              !string.IsNullOrWhiteSpace(maPlayer.Album));
 
-        var liveImageUrl = enrichWithLiveMedia &&
-            maPlayer!.ImageUrl is { } candidate &&
-            !string.IsNullOrWhiteSpace(candidate) &&
-            urlNormalizer.IsValidImageUrl(candidate)
-                ? candidate
-                : null;
+        var liveImageUrl = enrichWithLiveMedia
+            ? urlNormalizer.ResolveUiImageUrl(maPlayer!.ImageUrl)
+            : null;
+        var fallbackImageUrl = urlNormalizer.ResolveUiImageUrl(
+            localPlayback.Stream.ImageUrl ?? localPlayback.Stream.LocalImageUrl);
 
         return new DevicePlaybackSummaryDto(
             Status: localPlayback.Status,
@@ -96,7 +95,7 @@ public static class DevicesEndpoints
             Title: enrichWithLiveMedia ? maPlayer!.Title : localPlayback.Stream.Title,
             Artist: enrichWithLiveMedia ? maPlayer!.Artist : localPlayback.Stream.Artist,
             Album: enrichWithLiveMedia ? maPlayer!.Album : localPlayback.Stream.Album,
-            ImageUrl: liveImageUrl ?? localPlayback.Stream.ImageUrl,
+            ImageUrl: liveImageUrl ?? fallbackImageUrl,
             StreamUrl: localPlayback.Stream.StreamUrl);
     }
 

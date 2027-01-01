@@ -132,6 +132,46 @@ public sealed class ManagementEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task DevicesEndpoint_ResolvesLocalMusicAssistantArtworkUrlToProxyPath()
+    {
+        var deviceStore = await CreateInitializedDeviceStoreAsync();
+        var playbackStore = new InMemoryPlaybackStateStore();
+        const string localArtworkUrl = "http://192.168.1.50:8095/imageproxy?path=cover.jpg&provider=spotify";
+        using var maHttp = new HttpClient(new StubHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    "[{\"player_id\":\"player-1\",\"playback_state\":\"playing\",\"current_media\":{\"title\":\"Local Cover Track\",\"image_url\":\"" + localArtworkUrl + "\"}}]")
+            }))
+        {
+            BaseAddress = new Uri("http://ma.local:8095/")
+        };
+        var options = Options.Create(new BridgeOptions { MusicAssistant = new() { ApiUrl = "http://ma.local:8095" } });
+        var maClient = new MusicAssistantClient(maHttp, options, NullLogger<MusicAssistantClient>.Instance);
+        var urlNormalizer = new StreamUrlNormalizer(options);
+
+        await deviceStore.UpsertDeviceAsync("echo-1", "Living Room", "player-1");
+        playbackStore.TrackDevicePlayback(
+            "echo-1",
+            new StreamPayloadDto("https://media.example.test/a.mp3", Title: "Song A"),
+            DevicePlaybackStatus.Playing);
+
+        var ok = await DevicesEndpoints.GetDevices(
+            deviceStore,
+            playbackStore,
+            maClient,
+            urlNormalizer,
+            TimeProvider.System,
+            new DefaultHttpContext().Response,
+            CancellationToken.None);
+
+        var device = Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<DeviceResponseDto>>(ok.Value));
+        Assert.Equal(
+            $"api/artwork?path={Uri.EscapeDataString("/imageproxy?path=cover.jpg&provider=spotify")}",
+            device.Playback?.ImageUrl);
+    }
+
+    [Fact]
     public async Task DashboardEndpoints_ReturnsAggregatedBridgeStatus()
     {
         var playbackStore = new InMemoryPlaybackStateStore();
@@ -166,6 +206,7 @@ public sealed class ManagementEndpointsTests : IDisposable
             logStore,
             maClient,
             haClient,
+            new StreamUrlNormalizer(options),
             CancellationToken.None);
 
         var dto = Assert.IsType<DashboardResponseDto>(ok.Value);

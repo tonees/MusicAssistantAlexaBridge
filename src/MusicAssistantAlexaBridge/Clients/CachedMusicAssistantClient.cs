@@ -147,6 +147,11 @@ public sealed class CachedMusicAssistantClient(
     private MusicAssistantClient CreateClient() =>
         new(httpClientFactory.CreateClient(HttpClientName), cfg, logger);
 
+    public Task<ArtworkFetchResult> GetArtworkAsync(
+        Uri artworkUri,
+        CancellationToken cancellationToken = default) =>
+        CreateClient().GetArtworkAsync(artworkUri, cancellationToken);
+
     public void Dispose()
     {
         _playersRefreshLock.Dispose();

@@ -100,12 +100,17 @@ public static class BridgeServiceCollectionExtensions
             });
 
         services.AddHttpClient(CachedMusicAssistantClient.HttpClientName, (serviceProvider, client) =>
-        {
-            var cfg = serviceProvider.GetRequiredService<IOptions<BridgeOptions>>().Value;
-            client.Timeout = TimeSpan.FromSeconds(10);
-            if (!string.IsNullOrWhiteSpace(cfg.MusicAssistant.ApiUrl))
-                client.BaseAddress = new Uri($"{cfg.MusicAssistant.ApiUrl}/");
-        });
+            {
+                var cfg = serviceProvider.GetRequiredService<IOptions<BridgeOptions>>().Value;
+                client.Timeout = TimeSpan.FromSeconds(10);
+                if (!string.IsNullOrWhiteSpace(cfg.MusicAssistant.ApiUrl))
+                    client.BaseAddress = new Uri($"{cfg.MusicAssistant.ApiUrl}/");
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+            });
         services.AddSingleton<IMusicAssistantClient, CachedMusicAssistantClient>();
 
         services.AddHttpClient<IHomeAssistantClient, HomeAssistantClient>((serviceProvider, client) =>
