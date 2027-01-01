@@ -1,0 +1,39 @@
+{
+  "speech": {
+    "noActiveStream": "Aucun flux audio n'est actuellement actif dans Music Assistant.",
+    "cannotControlPlayer": "Je ne peux pas contrôler le lecteur Music Assistant associé à cet Echo.",
+    "help": "Vous pouvez dire pause, reprendre, suivant ou précédent pour contrôler Music Assistant.",
+    "fallback": "Je n'ai pas compris cette demande. Demandez de l'aide pour entendre les commandes disponibles.",
+    "audioNotSupported": "Cet appareil Alexa ne prend pas en charge la lecture audio."
+  },
+  "intents": {
+    "locale": "fr-FR",
+    "invocationName": "",
+    "intents": [
+      {
+        "intent": "AMAZON.StopIntent",
+        "utterances": ["arrêter", "stop"]
+      },
+      {
+        "intent": "AMAZON.PauseIntent",
+        "utterances": ["pause", "met en pause"]
+      },
+      {
+        "intent": "AMAZON.ResumeIntent",
+        "utterances": ["reprendre", "continuer"]
+      },
+      {
+        "intent": "AMAZON.NextIntent",
+        "utterances": ["suivant", "passer"]
+      },
+      {
+        "intent": "AMAZON.PreviousIntent",
+        "utterances": ["précédent", "reviens en arrière"]
+      },
+      {
+        "intent": "AMAZON.CancelIntent",
+        "utterances": ["annuler", "laisse tomber"]
+      }
+    ]
+  }
+}

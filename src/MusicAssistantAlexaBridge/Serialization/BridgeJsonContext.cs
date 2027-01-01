@@ -59,6 +59,7 @@ internal sealed record HomeAssistantServiceRequestDto(
 [JsonSerializable(typeof(StatusResponseDto))]
 [JsonSerializable(typeof(PushUrlResponseDto))]
 [JsonSerializable(typeof(AlexaIntentsResponseDto))]
+[JsonSerializable(typeof(AlexaLocalizationCatalog))]
 [JsonSerializable(typeof(DevicePlaybackStatus))]
 [JsonSerializable(typeof(IReadOnlyList<DeviceResponseDto>))]
 [JsonSerializable(typeof(List<DeviceResponseDto>))]

@@ -1,0 +1,39 @@
+{
+  "speech": {
+    "noActiveStream": "There is no active audio stream in Music Assistant.",
+    "cannotControlPlayer": "I can't control the Music Assistant player linked to this Echo.",
+    "help": "You can say pause, resume, next, or previous to control Music Assistant.",
+    "fallback": "I didn't understand that request. Ask for help to hear the available commands.",
+    "audioNotSupported": "This Alexa device does not support audio playback."
+  },
+  "intents": {
+    "locale": "en-US",
+    "invocationName": "",
+    "intents": [
+      {
+        "intent": "AMAZON.StopIntent",
+        "utterances": ["stop", "off"]
+      },
+      {
+        "intent": "AMAZON.PauseIntent",
+        "utterances": ["pause", "pause that"]
+      },
+      {
+        "intent": "AMAZON.ResumeIntent",
+        "utterances": ["resume", "continue"]
+      },
+      {
+        "intent": "AMAZON.NextIntent",
+        "utterances": ["next", "skip"]
+      },
+      {
+        "intent": "AMAZON.PreviousIntent",
+        "utterances": ["go back", "skip back"]
+      },
+      {
+        "intent": "AMAZON.CancelIntent",
+        "utterances": ["cancel", "never mind"]
+      }
+    ]
+  }
+}
