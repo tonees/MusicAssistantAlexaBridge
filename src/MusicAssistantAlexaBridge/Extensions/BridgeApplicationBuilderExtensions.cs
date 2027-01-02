@@ -68,6 +68,7 @@ public static partial class BridgeApplicationBuilderExtensions
             app.MapArtworkEndpoints();
             app.MapDevicesEndpoints();
             app.MapDashboardEndpoints();
+            app.MapDiagnosticsEndpoints();
             app.MapSetupEndpoints();
 
             return app;

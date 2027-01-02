@@ -8,22 +8,58 @@ namespace MusicAssistantAlexaBridge.Services;
 public sealed class StreamUrlNormalizer(IOptions<BridgeOptions> cfg) : IStreamUrlNormalizer
 {
     private const int MaxArtworkPathLength = 4096;
+    private const string FlacExtension = ".flac";
+    private const string Mp3Extension = ".mp3";
+
+    private static readonly string[] MusicAssistantStreamPrefixes =
+    [
+        "/flow/",
+        "/single/",
+        "/source/",
+        "/pluginsource/",
+        "/announcement/"
+    ];
 
     public string? RewriteStreamUrl(string? url)
     {
         if (!UriValidation.TryCreateHttpUri(url, out var uri, allowQuery: true))
             return null;
 
+        var normalizedPath = NormalizeMusicAssistantStreamPath(uri.AbsolutePath);
+
         if (string.IsNullOrWhiteSpace(cfg.Value.MusicAssistant.StreamHostname))
-            return UriValidation.IsDefaultHttps(uri) ? uri.ToString() : null;
+        {
+            if (!UriValidation.IsDefaultHttps(uri))
+                return null;
+
+            return string.Equals(normalizedPath, uri.AbsolutePath, StringComparison.Ordinal)
+                ? uri.AbsoluteUri
+                : new UriBuilder(uri) { Path = normalizedPath }.Uri.AbsoluteUri;
+        }
 
         var rewritten = new UriBuilder(uri)
         {
             Scheme = Uri.UriSchemeHttps,
             Host = cfg.Value.MusicAssistant.StreamHostname,
-            Port = -1
+            Port = -1,
+            Path = normalizedPath
         };
-        return rewritten.Uri.ToString();
+        return rewritten.Uri.AbsoluteUri;
+    }
+
+    public static string? ClassifyStreamPath(string? url)
+    {
+        if (!UriValidation.TryCreateHttpUri(url, out var uri, allowQuery: true))
+            return null;
+
+        var path = uri.AbsolutePath;
+        foreach (var prefix in MusicAssistantStreamPrefixes)
+        {
+            if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return prefix.Trim('/');
+        }
+
+        return "external";
     }
 
     public bool IsValidImageUrl(string? url) =>
@@ -81,6 +117,20 @@ public sealed class StreamUrlNormalizer(IOptions<BridgeOptions> cfg) : IStreamUr
         artworkUri = null;
         return TryGetMusicAssistantBaseUri(out var maBaseUri) &&
                TryValidateRelativeArtworkPath(relativePath, maBaseUri, out artworkUri);
+    }
+
+    private static string NormalizeMusicAssistantStreamPath(string path)
+    {
+        if (!path.EndsWith(FlacExtension, StringComparison.OrdinalIgnoreCase))
+            return path;
+
+        foreach (var prefix in MusicAssistantStreamPrefixes)
+        {
+            if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return string.Concat(path.AsSpan(0, path.Length - FlacExtension.Length), Mp3Extension);
+        }
+
+        return path;
     }
 
     private bool TryGetMusicAssistantBaseUri([NotNullWhen(true)] out Uri? maBaseUri) =>

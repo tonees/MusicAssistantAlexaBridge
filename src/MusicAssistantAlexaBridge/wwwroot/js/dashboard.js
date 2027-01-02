@@ -1,5 +1,6 @@
 import {
   copyText,
+  createDownloadIcon,
   flashCopyFeedback,
   formatCompactUrl,
   formatTime,
@@ -11,7 +12,9 @@ import {
   setCopyIcon,
   setExpandIcon,
   setFooterVersion,
-  showDismissibleAlert
+  setMoreIcon,
+  showDismissibleAlert,
+  showToast
 } from "./common.js";
 
 const errorBox = document.getElementById("dashboard-error");
@@ -25,9 +28,19 @@ const toggleInvocationsButton = document.getElementById("toggle-invocations");
 const streamUrlCode = document.getElementById("stream-url");
 const toggleStreamUrlButton = document.getElementById("toggle-stream-url");
 const copyStreamUrlButton = document.getElementById("copy-stream-url");
+const activityMenu = document.getElementById("activity-menu");
+const activityMenuToggle = document.getElementById("activity-menu-toggle");
+const activityMenuDropdown = document.getElementById("activity-menu-dropdown");
+const exportDiagnosticsButton = document.getElementById("export-diagnostics");
 const clipboardAvailable = isClipboardAvailable();
 setExpandIcon(toggleStreamUrlButton, false);
 setCopyIcon(copyStreamUrlButton);
+if (activityMenuToggle) setMoreIcon(activityMenuToggle);
+if (exportDiagnosticsButton) {
+  const label = document.createElement("span");
+  label.textContent = "Export diagnostics";
+  exportDiagnosticsButton.replaceChildren(createDownloadIcon(), label);
+}
 const collapsedInvocationLimit = 3;
 const defaultRefreshIntervalSeconds = 10;
 let isLoading = false;
@@ -204,14 +217,103 @@ statusBannerClose?.addEventListener("click", () => {
   statusBanner?.classList.add("d-none");
 });
 
+function closeActivityMenu() {
+  activityMenuDropdown?.classList.add("d-none");
+  activityMenuToggle?.setAttribute("aria-expanded", "false");
+}
+
+activityMenuToggle?.addEventListener("click", () => {
+  const isOpen = !activityMenuDropdown?.classList.contains("d-none");
+  if (isOpen) {
+    closeActivityMenu();
+  } else {
+    activityMenuDropdown?.classList.remove("d-none");
+    activityMenuToggle.setAttribute("aria-expanded", "true");
+  }
+});
+
+document.addEventListener("click", event => {
+  if (activityMenu && !activityMenu.contains(event.target))
+    closeActivityMenu();
+});
+
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !activityMenuDropdown?.classList.contains("d-none")) {
+    closeActivityMenu();
+    activityMenuToggle?.focus();
+  }
+});
+
+function formatDiagnosticsTimestamp(value) {
+  const date = new Date(value || Date.now());
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z").replace("T", "-");
+}
+
+exportDiagnosticsButton?.addEventListener("click", async () => {
+  closeActivityMenu();
+  exportDiagnosticsButton.disabled = true;
+  try {
+    const response = await fetch("api/diagnostics", { credentials: "same-origin" });
+    if (!response.ok) throw new Error(`Diagnostics export failed (HTTP ${response.status}).`);
+    setFooterVersion(response.headers.get("X-Bridge-Version"));
+    const payload = await response.json();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const timestamp = formatDiagnosticsTimestamp(payload?.generatedAtUtc);
+    link.href = url;
+    link.download = timestamp ? `bridge-diagnostics-${timestamp}.json` : "bridge-diagnostics.json";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    showToast("Diagnostics exported", { tone: "success" });
+  } catch (error) {
+    showDismissibleAlert(
+      errorBox,
+      error instanceof Error ? error.message : "Unable to export diagnostics.");
+  } finally {
+    exportDiagnosticsButton.disabled = false;
+  }
+});
+
+function resolveStatusBanner(data) {
+  if (!data.skill.configured) {
+    return {
+      key: "missing-skill",
+      warning: true,
+      text: "Alexa Skill ID is not configured yet. Open Alexa Setup in the sidebar to finish."
+    };
+  }
+  if (!data.musicAssistantApi.streamHostnameConfigured) {
+    return {
+      key: "missing-stream-host",
+      warning: true,
+      text: "Stream hostname is not configured. Music Assistant LAN stream URLs will be rejected unless stream_hostname is set."
+    };
+  }
+  if (data.musicAssistantApi.configured && !data.musicAssistantApi.reachable) {
+    return {
+      key: "ma-unreachable",
+      warning: true,
+      text: "Music Assistant API is configured but currently unreachable. Check your API URL and network."
+    };
+  }
+  return {
+    key: "online",
+    warning: false,
+    text: "Bridge is online and ready to receive Alexa requests."
+  };
+}
+
 function renderDashboard(data) {
   setBadge("bridge-badge", "Online", "success");
   if (statusBanner && statusBannerText) {
-    currentStatusKey = data.skill.configured ? "online" : "unconfigured";
-    statusBanner.classList.toggle("status-banner-warning", !data.skill.configured);
-    statusBannerText.textContent = data.skill.configured
-      ? "Bridge is online and ready to receive Alexa requests."
-      : "Alexa Skill ID is not configured yet. Open Alexa Setup in the sidebar to finish.";
+    const banner = resolveStatusBanner(data);
+    currentStatusKey = banner.key;
+    statusBanner.classList.toggle("status-banner-warning", banner.warning);
+    statusBannerText.textContent = banner.text;
     const dismissed = readDismissedBanner(statusBannerStorageKey) === currentStatusKey;
     statusBanner.classList.toggle("d-none", dismissed);
   }

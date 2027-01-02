@@ -63,6 +63,7 @@ const TRASH_ICON_PATH =
   "M2.5 4h11M6 4V2.5a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 .5.5V4M12.5 4l-.6 9a1 1 0 0 1-1 .9H5.1a1 1 0 0 1-1-.9L3.5 4M6.5 7v4M9.5 7v4";
 const LINK_ICON_PATH =
   "M6.5 9.5 9.5 6.5M5.3 7.6 3.9 9a2.3 2.3 0 0 0 3.2 3.2l1.4-1.4M10.7 8.4l1.4-1.4a2.3 2.3 0 0 0-3.2-3.2L7.5 5.2";
+const DOWNLOAD_ICON_PATH = "M8 2.5v7.5M5 7.5 8 10.5l3-3M2.5 12.5h11";
 const CLOSE_ICON_PATH = "M4 4l8 8M12 4l-8 8";
 const AUTO_THEME_STROKE_PATH = "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2z";
 const AUTO_THEME_FILL_PATH = "M8 2a6 6 0 0 0 0 12V2z";
@@ -322,6 +323,29 @@ export function setTrashIcon(button) {
 
 export function setLinkIcon(button) {
   button.replaceChildren(createSvgIcon(LINK_ICON_PATH));
+}
+
+export function createDownloadIcon(className = "device-action-icon") {
+  return createSvgIcon(DOWNLOAD_ICON_PATH, className);
+}
+
+export function setMoreIcon(button) {
+  const namespace = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(namespace, "svg");
+  icon.setAttribute("viewBox", "0 0 16 16");
+  icon.setAttribute("aria-hidden", "true");
+  icon.classList.add("device-action-icon");
+
+  for (const cy of ["3.5", "8", "12.5"]) {
+    const dot = document.createElementNS(namespace, "circle");
+    dot.setAttribute("cx", "8");
+    dot.setAttribute("cy", cy);
+    dot.setAttribute("r", "1.2");
+    dot.setAttribute("fill", "currentColor");
+    icon.append(dot);
+  }
+
+  button.replaceChildren(icon);
 }
 
 export function setExpandIcon(button, expanded) {

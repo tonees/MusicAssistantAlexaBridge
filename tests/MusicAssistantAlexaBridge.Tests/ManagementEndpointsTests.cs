@@ -218,6 +218,7 @@ public sealed class ManagementEndpointsTests : IDisposable
         Assert.Equal("https://flow.example.com/track.mp3", dto.Stream?.StreamUrl);
         Assert.True(dto.MusicAssistantApi.Configured);
         Assert.True(dto.MusicAssistantApi.Reachable);
+        Assert.False(dto.MusicAssistantApi.StreamHostnameConfigured);
         Assert.True(dto.HomeAssistant.Configured);
         Assert.Single(dto.Invocations);
     }

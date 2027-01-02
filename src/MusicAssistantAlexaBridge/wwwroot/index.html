@@ -182,6 +182,12 @@
                 <div class="section-kicker mb-1">Activity</div>
                 <h2 class="h5 mb-0">Recent Alexa requests</h2>
               </div>
+              <div id="activity-menu" class="card-menu">
+                <button id="activity-menu-toggle" type="button" class="btn btn-sm btn-link p-1 device-icon-button" title="More actions" aria-label="More activity actions" aria-haspopup="menu" aria-expanded="false"></button>
+                <div id="activity-menu-dropdown" class="card-menu-dropdown d-none" role="menu" aria-labelledby="activity-menu-toggle">
+                  <button id="export-diagnostics" type="button" class="card-menu-item" role="menuitem"></button>
+                </div>
+              </div>
             </div>
             <div class="table-responsive">
               <table class="table invocations-table align-middle mb-0">

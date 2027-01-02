@@ -215,6 +215,54 @@ public sealed class MusicAssistantEndpointsTests
         Assert.Null(playbackStore.TryGetUnambiguousRecentPushPlayerId(assigned));
     }
 
+    [Theory]
+    [InlineData("http://192.168.1.10:8097/flow/My Echo.mp3", "https://flow.example.com/flow/My%20Echo.mp3")]
+    [InlineData("http://192.168.1.10:8097/flow/My%20Echo.mp3", "https://flow.example.com/flow/My%20Echo.mp3")]
+    [InlineData("http://192.168.1.10:8097/flow/room/track.flac?token=xyz", "https://flow.example.com/flow/room/track.mp3?token=xyz")]
+    [InlineData("http://192.168.1.10:8097/single/room/track.FLAC", "https://flow.example.com/single/room/track.mp3")]
+    [InlineData("http://192.168.1.10:8097/source/room/track.flac", "https://flow.example.com/source/room/track.mp3")]
+    [InlineData("http://192.168.1.10:8097/pluginsource/room/track.flac", "https://flow.example.com/pluginsource/room/track.mp3")]
+    [InlineData("http://192.168.1.10:8097/announcement/room/alert.flac", "https://flow.example.com/announcement/room/alert.mp3")]
+    [InlineData("https://radio.example.com/live/stream.flac", "https://flow.example.com/live/stream.flac")]
+    public void StreamUrlNormalizer_NormalizesEncodingAndMusicAssistantFlacPaths(string input, string expected)
+    {
+        var options = Options.Create(new BridgeOptions
+        {
+            MusicAssistant = new() { StreamHostname = "flow.example.com" }
+        });
+        var normalizer = new StreamUrlNormalizer(options);
+
+        Assert.Equal(expected, normalizer.RewriteStreamUrl(input));
+    }
+
+    [Fact]
+    public void StreamUrlNormalizer_PreservesExternalFlacAndEncodingWithoutStreamHostname()
+    {
+        var options = Options.Create(new BridgeOptions
+        {
+            MusicAssistant = new() { StreamHostname = "" }
+        });
+        var normalizer = new StreamUrlNormalizer(options);
+
+        Assert.Equal(
+            "https://radio.example.com/live/My%20Show.flac",
+            normalizer.RewriteStreamUrl("https://radio.example.com/live/My%20Show.flac"));
+        Assert.Equal(
+            "https://media.example.com/flow/room/track.mp3",
+            normalizer.RewriteStreamUrl("https://media.example.com/flow/room/track.flac"));
+    }
+
+    [Theory]
+    [InlineData("https://flow.example.com/flow/a/b.mp3", "flow")]
+    [InlineData("https://flow.example.com/single/a/b.mp3", "single")]
+    [InlineData("https://flow.example.com/source/a/b.mp3", "source")]
+    [InlineData("https://flow.example.com/pluginsource/a/b.mp3", "pluginsource")]
+    [InlineData("https://flow.example.com/announcement/a/b.mp3", "announcement")]
+    [InlineData("https://radio.example.com/live.mp3", "external")]
+    [InlineData(null, null)]
+    public void StreamUrlNormalizer_ClassifiesStreamPaths(string? url, string? expected) =>
+        Assert.Equal(expected, StreamUrlNormalizer.ClassifyStreamPath(url));
+
     private static InMemoryDeviceStore CreateDeviceStore() => new(new FixedTimeProvider(FixedNow));
 
     private static Task<Results<Ok<PushUrlResponseDto>, ProblemHttpResult>> PushUrlAsync(

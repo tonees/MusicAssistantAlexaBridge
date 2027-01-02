@@ -66,6 +66,7 @@ internal sealed record HomeAssistantServiceRequestDto(
 [JsonSerializable(typeof(IReadOnlyList<MusicAssistantPlayerOptionDto>))]
 [JsonSerializable(typeof(List<MusicAssistantPlayerOptionDto>))]
 [JsonSerializable(typeof(DashboardResponseDto))]
+[JsonSerializable(typeof(DiagnosticsResponseDto))]
 [JsonSerializable(typeof(SetupResponseDto))]
 [JsonSerializable(typeof(ProblemDetails))]
 [JsonSerializable(typeof(HttpValidationProblemDetails))]
