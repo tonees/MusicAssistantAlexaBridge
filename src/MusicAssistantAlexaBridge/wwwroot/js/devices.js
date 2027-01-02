@@ -11,7 +11,11 @@ import {
   setCopyIcon,
   setEditIcon,
   setExpandIcon,
-  showDismissibleAlert
+  setFooterVersion,
+  setLinkIcon,
+  setTrashIcon,
+  showDismissibleAlert,
+  showToast
 } from "./common.js";
 
 const artworkCache = new Map();
@@ -25,7 +29,6 @@ maNoticeClose?.addEventListener("click", () => {
   maNotice?.classList.add("d-none");
 });
 const deviceCards = document.getElementById("device-cards");
-const deviceFeedback = document.getElementById("device-feedback");
 const addForm = document.getElementById("device-add-form");
 const addSubmit = addForm.querySelector('button[type="submit"]');
 const editDialog = document.getElementById("device-edit-dialog");
@@ -55,11 +58,6 @@ function createElement(tag, className, text) {
   if (className) element.className = className;
   if (text !== undefined) element.textContent = text;
   return element;
-}
-
-function showFeedback(message) {
-  deviceFeedback.textContent = message;
-  deviceFeedback.classList.remove("d-none");
 }
 
 function addDeviceId(parent, deviceId) {
@@ -101,7 +99,7 @@ function addDeviceId(parent, deviceId) {
     copyButton.addEventListener("click", async () => {
       const result = await copyText(deviceId);
       flashCopyFeedback(copyButton, result.ok);
-      if (result.ok) showFeedback("Alexa device ID copied to the clipboard.");
+      if (result.ok) showToast("Alexa device ID copied to the clipboard.", { tone: "success" });
     });
     row.append(copyButton);
   }
@@ -132,7 +130,7 @@ function initPlayerCombobox(container) {
 
     menu.replaceChildren();
     if (!matches.length) {
-      menu.append(createElement("div", "player-combobox-empty", "No matching players — custom ID will be used."));
+      menu.append(createElement("div", "player-combobox-empty", "No matching players. Custom ID will be used."));
       return;
     }
 
@@ -278,7 +276,7 @@ addForm.addEventListener("submit", async event => {
     await upsertDevice(payload);
     hideAlert(errorBox);
     addForm.reset();
-    showFeedback("Device mapping saved.");
+    showToast("Device mapping saved.", { tone: "success" });
     await loadDevices();
   } catch (error) {
     showDismissibleAlert(errorBox, error instanceof Error ? error.message : "Unable to save device.");
@@ -308,7 +306,7 @@ editForm.addEventListener("submit", async event => {
       playerId: editPlayerInput.value.trim()
     });
     hideAlert(errorBox);
-    showFeedback("Device updated.");
+    showToast("Device updated.", { tone: "success" });
     editDialog.close();
   } catch (error) {
     showDismissibleAlert(errorBox, error instanceof Error ? error.message : "Unable to save device.");
@@ -383,6 +381,7 @@ function createDeviceCard(device) {
   nameRow.append(nameHeading, editName);
   heading.append(nameRow);
 
+  const headerActions = createElement("div", "d-flex align-items-center gap-1 flex-shrink-0");
   const statusClass = playback?.status === "Playing"
     ? "text-bg-success"
     : playback?.status === "Starting"
@@ -394,7 +393,19 @@ function createDeviceCard(device) {
     "span",
     `badge rounded-pill ${statusClass} text-nowrap`,
     playback?.status || "No playback recorded");
-  heading.append(status);
+  const remove = createElement("button", "btn btn-sm btn-link p-1 device-icon-button device-icon-danger flex-shrink-0");
+  remove.type = "button";
+  remove.title = "Remove device";
+  remove.setAttribute("aria-label", `Remove ${name}`);
+  setTrashIcon(remove);
+  remove.addEventListener("click", () => {
+    pendingRemoveDevice = { deviceId: device.deviceId, name };
+    removeDescription.textContent = `Remove "${name}" from saved device mappings? This does not affect Alexa or Music Assistant.`;
+    removeDialog.showModal();
+    removeCancel.focus();
+  });
+  headerActions.append(status, remove);
+  heading.append(headerActions);
   body.append(heading);
 
   addDeviceId(body, device.deviceId);
@@ -427,7 +438,20 @@ function createDeviceCard(device) {
     `badge rounded-pill ${linkStatus.badgeClass}`,
     linkStatus.label));
   player.append(playerHeader);
-  player.append(createElement("code", "d-block text-break mt-1", device.playerId || "Not linked"));
+  const hasPlayer = Boolean(device.playerId?.trim());
+  const playerRow = createElement("div", "device-player-row d-flex align-items-center gap-1 mt-1 min-w-0");
+  playerRow.append(createElement("code", "text-break min-w-0", device.playerId || "Not linked"));
+  const editPlayer = createElement(
+    "button",
+    `btn btn-sm btn-link p-1 device-icon-button flex-shrink-0${hasPlayer ? "" : " device-icon-primary"}`);
+  editPlayer.type = "button";
+  editPlayer.title = hasPlayer ? "Edit Music Assistant player" : "Link Music Assistant player";
+  editPlayer.setAttribute("aria-label", `${editPlayer.title} for ${name}`);
+  if (hasPlayer) setEditIcon(editPlayer);
+  else setLinkIcon(editPlayer);
+  editPlayer.addEventListener("click", () => openDeviceEditor(device, "player"));
+  playerRow.append(editPlayer);
+  player.append(playerRow);
   details.append(player);
 
   const seen = createElement("div");
@@ -473,7 +497,7 @@ function createDeviceCard(device) {
       copyUrlButton.addEventListener("click", async () => {
         const result = await copyText(playback.streamUrl);
         flashCopyFeedback(copyUrlButton, result.ok);
-        if (result.ok) showFeedback("Stream URL copied to the clipboard.");
+        if (result.ok) showToast("Stream URL copied to the clipboard.", { tone: "success" });
       });
       urlRow.append(copyUrlButton);
     }
@@ -487,26 +511,6 @@ function createDeviceCard(device) {
     details.append(updated);
   }
   body.append(details);
-
-  const controls = createElement("div", "device-card-actions mt-auto pt-3");
-  const editPlayer = createElement(
-    "button",
-    "btn btn-sm btn-outline-primary",
-    device.playerId?.trim() ? "Edit player" : "Link player");
-  editPlayer.type = "button";
-  editPlayer.addEventListener("click", () => openDeviceEditor(device, "player"));
-  controls.append(editPlayer);
-
-  const remove = createElement("button", "btn btn-sm btn-outline-danger", "Remove");
-  remove.type = "button";
-  remove.setAttribute("aria-label", `Remove ${name}`);
-  remove.addEventListener("click", () => {
-    pendingRemoveDevice = { deviceId: device.deviceId, name };
-    removeDescription.textContent = `Remove "${name}" from device mappings?`;
-    removeDialog.showModal();
-  });
-  controls.append(remove);
-  body.append(controls);
 
   card.append(body);
   column.append(card);
@@ -528,7 +532,7 @@ removeConfirm.addEventListener("click", async () => {
   try {
     await deleteDevice(deviceId);
     hideAlert(errorBox);
-    showFeedback(`Removed "${name}".`);
+    showToast(`Removed "${name}"`, { tone: "success" });
     removeDialog.close();
   } catch (error) {
     showDismissibleAlert(errorBox, error instanceof Error ? error.message : "Unable to remove device.");
@@ -579,6 +583,7 @@ async function loadDevices() {
       fetch("api/devices/players", { credentials: "same-origin" }).catch(() => null)
     ]);
     if (!response.ok) throw new Error(`Failed to load devices (HTTP ${response.status}).`);
+    setFooterVersion(response.headers.get("X-Bridge-Version"));
     if (playersResponse?.ok) {
       const players = await playersResponse.json();
       updateAvailablePlayers(Array.isArray(players) ? players : []);

@@ -14,10 +14,13 @@
 </head>
 <body>
   <header class="app-topbar">
-    <a class="app-brand" href="./" data-nav="dashboard">
-      <img class="brand-logo" src="img/logo.svg" alt="" width="30" height="30">
-      <span>Music Assistant Alexa Bridge</span>
-    </a>
+    <div class="topbar-start">
+      <button id="sidebar-toggle" type="button" class="topbar-icon-btn sidebar-toggle" title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true"></button>
+      <a class="app-brand" href="./" data-nav="dashboard">
+        <img class="brand-logo" src="img/logo.svg" alt="" width="30" height="30">
+        <span>Music Assistant Alexa Bridge</span>
+      </a>
+    </div>
     <div class="topbar-actions">
       <button id="theme-toggle" type="button" class="theme-toggle" title="Toggle theme" aria-label="Toggle theme"></button>
       <span id="bridge-badge" data-topbar-badge="dashboard" class="badge rounded-pill bg-secondary-subtle text-secondary-emphasis px-3 py-2">Checking…</span>
@@ -29,20 +32,19 @@
   <div class="app-shell">
     <aside class="app-sidebar" aria-label="Primary navigation">
       <nav class="sidebar-nav">
-        <a class="sidebar-link active" aria-current="page" href="./" data-nav="dashboard">
+        <a class="sidebar-link active" aria-current="page" href="./" data-nav="dashboard" data-label="Dashboard">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
           <span>Dashboard</span>
         </a>
-        <a class="sidebar-link" href="devices" data-nav="devices">
+        <a class="sidebar-link" href="devices" data-nav="devices" data-label="Devices">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><circle cx="12" cy="14" r="4"/><line x1="12" y1="6" x2="12.01" y2="6"/></svg>
           <span>Devices</span>
         </a>
-        <a class="sidebar-link" href="setup" data-nav="setup">
+        <a class="sidebar-link" href="setup" data-nav="setup" data-label="Alexa Setup">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
           <span>Alexa Setup</span>
         </a>
       </nav>
-      <div class="sidebar-credit">Made with <span aria-hidden="true">❤️</span> by <a href="https://github.com/tonees" target="_blank" rel="noopener noreferrer">Tonees</a></div>
     </aside>
 
     <main class="app-main">
@@ -201,7 +203,7 @@
       <section id="view-devices" data-view="devices" class="d-none">
         <div id="devices-error" class="alert alert-danger d-none mb-3" role="alert"></div>
         <div id="devices-ma-notice" class="alert alert-info dismissible-alert border-0 small d-none mb-3" role="status">
-          <span class="banner-text">Music Assistant API is not configured — player verification and live track updates per device are disabled. Set <code>music_assistant_api_url</code> and <code>music_assistant_token</code> to enable them.</span>
+          <span class="banner-text">Music Assistant API is not configured. Player verification and live track updates per device are disabled. Set <code>music_assistant_api_url</code> and <code>music_assistant_token</code> to enable them.</span>
           <button id="devices-ma-notice-close" type="button" class="banner-close" title="Dismiss" aria-label="Dismiss notice">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
           </button>
@@ -222,7 +224,6 @@
             <div id="device-cards" class="row g-3">
               <div class="col-12 text-center text-secondary py-4">Loading devices…</div>
             </div>
-            <p id="device-feedback" class="small text-secondary mt-3 mb-0 d-none" role="status" aria-live="polite"></p>
           </div>
         </section>
 
@@ -238,7 +239,7 @@
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
                 </span>
               </summary>
-              <p class="small text-secondary mt-3 mb-3">For detected devices, use the edit icon next to the name and Link player or Edit player on the card above.</p>
+              <p class="small text-secondary mt-3 mb-3">For detected devices, use the edit icons next to the device name and MA player on the card above.</p>
               <form id="device-add-form">
                 <div class="row g-3">
                   <div class="col-12 col-lg-4">
@@ -321,13 +322,25 @@
                     <button id="copy-model" type="button" class="btn btn-sm btn-link p-1 device-icon-button" title="Copy interaction model JSON" aria-label="Copy interaction model JSON"></button>
                   </div>
                 </div>
-                <p id="setup-feedback" class="small text-secondary mb-3 d-none" role="status" aria-live="polite"></p>
                 <pre class="mb-0"><code id="interaction-model">Loading…</code></pre>
               </div>
             </section>
           </div>
         </div>
       </section>
+
+      <footer class="app-footer">
+        <div class="app-footer-bar">
+          <span class="app-footer-credit">Made with <span aria-hidden="true">❤️</span> by <a href="https://github.com/tonees" target="_blank" rel="noopener noreferrer">Tonees</a></span>
+          <div class="app-footer-links">
+            <span id="footer-version" class="app-footer-version d-none"></span>
+            <span id="footer-version-sep" class="app-footer-sep d-none" aria-hidden="true">·</span>
+            <a href="https://github.com/tonees/MusicAssistantAlexaBridge#readme" target="_blank" rel="noopener noreferrer">Docs</a>
+            <span class="app-footer-sep" aria-hidden="true">·</span>
+            <a href="https://github.com/tonees/MusicAssistantAlexaBridge" target="_blank" rel="noopener noreferrer">GitHub</a>
+          </div>
+        </div>
+      </footer>
     </main>
   </div>
 
@@ -360,13 +373,19 @@
   </dialog>
   <dialog id="device-remove-dialog" class="device-edit-dialog" aria-labelledby="device-remove-title">
     <div class="device-edit-dialog-body">
-      <h2 id="device-remove-title" class="h5 mb-2">Remove device</h2>
+      <div class="dialog-header-row mb-2">
+        <span class="dialog-icon-danger" aria-hidden="true">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M6 4V2.5a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 .5.5V4M12.5 4l-.6 9a1 1 0 0 1-1 .9H5.1a1 1 0 0 1-1-.9L3.5 4M6.5 7v4M9.5 7v4"/></svg>
+        </span>
+        <h2 id="device-remove-title" class="h5 mb-0">Remove Echo device?</h2>
+      </div>
       <p id="device-remove-description" class="small text-secondary mb-4"></p>
       <div class="d-flex justify-content-end gap-2">
         <button id="device-remove-cancel" class="btn btn-outline-secondary" type="button">Cancel</button>
-        <button id="device-remove-confirm" class="btn btn-danger" type="button">Remove</button>
+        <button id="device-remove-confirm" class="btn btn-danger" type="button">Remove device</button>
       </div>
     </div>
   </dialog>
+  <div id="toast-container" class="app-toast-container" aria-live="polite" aria-atomic="true"></div>
 </body>
 </html>
