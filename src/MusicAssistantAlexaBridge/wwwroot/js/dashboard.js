@@ -10,6 +10,7 @@ import {
   saveDismissedBanner,
   setCopyIcon,
   setExpandIcon,
+  setFooterVersion,
   showDismissibleAlert
 } from "./common.js";
 
@@ -210,7 +211,7 @@ function renderDashboard(data) {
     statusBanner.classList.toggle("status-banner-warning", !data.skill.configured);
     statusBannerText.textContent = data.skill.configured
       ? "Bridge is online and ready to receive Alexa requests."
-      : "Alexa Skill ID is not configured yet — open Alexa Setup in the sidebar to finish.";
+      : "Alexa Skill ID is not configured yet. Open Alexa Setup in the sidebar to finish.";
     const dismissed = readDismissedBanner(statusBannerStorageKey) === currentStatusKey;
     statusBanner.classList.toggle("d-none", dismissed);
   }
@@ -254,6 +255,7 @@ async function loadDashboard() {
   try {
     const response = await fetch("api/dashboard", { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Dashboard request failed (HTTP ${response.status}).`);
+    setFooterVersion(response.headers.get("X-Bridge-Version"));
     const data = await response.json();
 
     configureRefreshInterval(data.refreshIntervalSeconds);

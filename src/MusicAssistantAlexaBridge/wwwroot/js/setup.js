@@ -6,7 +6,9 @@ import {
   readDismissedBanner,
   saveDismissedBanner,
   setCopyIcon,
-  showDismissibleAlert
+  setFooterVersion,
+  showDismissibleAlert,
+  showToast
 } from "./common.js";
 
 const errorBox = document.getElementById("setup-error");
@@ -23,7 +25,6 @@ const statusBadge = document.getElementById("setup-status-badge");
 const endpointCode = document.getElementById("setup-skill-endpoint");
 const modelCode = document.getElementById("interaction-model");
 const localeSelect = document.getElementById("locale-select");
-const feedback = document.getElementById("setup-feedback");
 const copyEndpointButton = document.getElementById("copy-endpoint");
 const copyModelButton = document.getElementById("copy-model");
 const clipboardAvailable = isClipboardAvailable();
@@ -35,11 +36,6 @@ copyModelButton.classList.toggle("d-none", !clipboardAvailable);
 let loadedEndpoint = "";
 let loadedModel = "";
 let localesByCode = new Map();
-
-function showFeedback(message) {
-  feedback.textContent = message;
-  feedback.classList.remove("d-none");
-}
 
 function selectLocale(localeCode) {
   const entry = localesByCode.get(localeCode);
@@ -62,14 +58,15 @@ async function handleCopy(button, text, label) {
   if (!text) return;
   const result = await copyText(text);
   flashCopyFeedback(button, result.ok);
-  showFeedback(result.ok
-    ? `${label} copied to the clipboard.`
-    : "Clipboard access requires HTTPS.");
+  showToast(
+    result.ok
+      ? `${label} copied to the clipboard.`
+      : "Clipboard access requires HTTPS.",
+    { tone: result.ok ? "success" : "warning" });
 }
 
 localeSelect.addEventListener("change", () => {
   selectLocale(localeSelect.value);
-  feedback.classList.add("d-none");
 });
 
 copyEndpointButton.addEventListener("click", () => handleCopy(copyEndpointButton, loadedEndpoint, "Endpoint URL"));
@@ -87,6 +84,7 @@ async function loadSetup() {
     hideAlert(errorBox);
     const response = await fetch("api/setup", { credentials: "same-origin" });
     if (!response.ok) throw new Error(`Failed to load setup details (HTTP ${response.status}).`);
+    setFooterVersion(response.headers.get("X-Bridge-Version"));
     const data = await response.json();
 
     loadedEndpoint = data.endpointUrl;

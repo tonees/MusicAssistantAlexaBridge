@@ -24,6 +24,13 @@ public static partial class BridgeApplicationBuilderExtensions
             app.UseMiddleware<ListenerAccessMiddleware>();
             app.UseAuthentication();
             app.UseAuthorization();
+            app.Use(async (context, next) =>
+            {
+                if (context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
+                    context.Response.Headers["X-Bridge-Version"] = BridgeVersion.Current;
+
+                await next();
+            });
 
             app.UseDefaultFiles();
             app.UseStaticFiles(new StaticFileOptions
