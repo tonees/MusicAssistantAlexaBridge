@@ -28,6 +28,7 @@ public static class DashboardEndpoints
         IInvocationLogStore logStore,
         IMusicAssistantClient maClient,
         IHomeAssistantClient haClient,
+        IStreamUrlNormalizer urlNormalizer,
         CancellationToken cancellationToken)
     {
         var maConfigured = maClient.IsConfigured;
@@ -54,7 +55,7 @@ public static class DashboardEndpoints
                     latest.Title,
                     latest.Artist,
                     latest.Album,
-                    latest.ImageUrl,
+                    urlNormalizer.ResolveUiImageUrl(latest.ImageUrl ?? latest.LocalImageUrl),
                     Host: streamHost,
                     StreamUrl: latest.StreamUrl,
                     latest.UpdatedAtUtc),

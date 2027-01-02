@@ -58,6 +58,7 @@ public static partial class BridgeApplicationBuilderExtensions
 
             app.MapAlexaEndpoints();
             app.MapMusicAssistantEndpoints();
+            app.MapArtworkEndpoints();
             app.MapDevicesEndpoints();
             app.MapDashboardEndpoints();
             app.MapSetupEndpoints();

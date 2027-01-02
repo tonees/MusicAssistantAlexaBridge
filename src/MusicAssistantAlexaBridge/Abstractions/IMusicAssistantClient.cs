@@ -14,4 +14,5 @@ public interface IMusicAssistantClient
     Task<bool> SetQueueShuffleAsync(string queueId, bool shuffleEnabled, CancellationToken cancellationToken = default);
     Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyDictionary<string, MusicAssistantPlayerStateDto>?> GetPlayersAsync(CancellationToken cancellationToken = default);
+    Task<ArtworkFetchResult> GetArtworkAsync(Uri artworkUri, CancellationToken cancellationToken = default);
 }
