@@ -73,7 +73,8 @@ public sealed record DashboardStreamSummaryDto(
 
 public sealed record DashboardMusicAssistantStatusDto(
     bool Configured,
-    bool Reachable);
+    bool Reachable,
+    bool StreamHostnameConfigured = false);
 
 public sealed record DashboardHomeAssistantStatusDto(bool Configured);
 

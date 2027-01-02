@@ -61,7 +61,8 @@ public static class DashboardEndpoints
                     latest.UpdatedAtUtc),
             MusicAssistantApi: new DashboardMusicAssistantStatusDto(
                 Configured: maConfigured,
-                Reachable: maReachable),
+                Reachable: maReachable,
+                StreamHostnameConfigured: !string.IsNullOrWhiteSpace(cfg.Value.MusicAssistant.StreamHostname)),
             HomeAssistant: new DashboardHomeAssistantStatusDto(
                 Configured: haClient.IsConfigured),
             Invocations: logs.Select(log => new DashboardInvocationDto(
